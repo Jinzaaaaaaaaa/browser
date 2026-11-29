@@ -35,8 +35,14 @@ public static class NavigationErrorFormatter
         CoreWebView2WebErrorStatus.Timeout or
         CoreWebView2WebErrorStatus.ServerUnreachable;
 
-    public static bool ShouldShowErrorPage(CoreWebView2WebErrorStatus status, int httpStatusCode)
+    public static bool ShouldShowErrorPage(
+        CoreWebView2WebErrorStatus status,
+        int httpStatusCode,
+        bool downloadStarted = false)
     {
+        if (downloadStarted && status is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.OperationCanceled)
+            return false;
+
         if (status is CoreWebView2WebErrorStatus.OperationCanceled or
             CoreWebView2WebErrorStatus.ValidAuthenticationCredentialsRequired or
             CoreWebView2WebErrorStatus.ValidProxyAuthenticationRequired)

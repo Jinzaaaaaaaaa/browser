@@ -217,7 +217,7 @@ public static class InstallerEngine
         var apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
         using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.1");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.2");
 
         using var resp = await Http.SendAsync(req, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound)
@@ -372,7 +372,7 @@ public static class InstallerEngine
     private static async Task<string> DownloadSmallTextAsync(string url, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.1");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.2");
         using var resp = await Http.SendAsync(req, ct);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadAsStringAsync(ct);
@@ -386,7 +386,7 @@ public static class InstallerEngine
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.1");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.2");
 
         using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
@@ -745,7 +745,7 @@ public static class InstallerEngine
                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SearchBrowser"))
         {
             uninstall.SetValue("DisplayName", "Search Browser");
-            uninstall.SetValue("DisplayVersion", GetInstalledVersion() ?? "1.4.1");
+            uninstall.SetValue("DisplayVersion", GetInstalledVersion() ?? "1.4.2");
             uninstall.SetValue("Publisher", "Search Browser Contributors");
             uninstall.SetValue("DisplayIcon", InstalledExePath);
             uninstall.SetValue("InstallLocation", InstallRootDirectory);

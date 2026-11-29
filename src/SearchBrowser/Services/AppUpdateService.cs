@@ -13,7 +13,7 @@ namespace SearchBrowser.Services;
 /// </summary>
 public static class AppUpdateService
 {
-    public const string CurrentVersion = "1.4.1";
+    public const string CurrentVersion = "1.4.2";
     public const string PlaceholderReleaseRepo = "YOUR_GITHUB_USERNAME/search-browser";
 
     private static readonly Regex RepoSlugRegex = new(

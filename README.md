@@ -87,6 +87,8 @@ A fast, lightweight, local-first, minimalist web browser for Windows inspired by
 
 ## Rebuilding from Source
 
+Version **1.4.2** suppresses the false `ERR_CONNECTION_ABORTED` error page when opening direct file download links in a tab and restores the clean page/tab state after download handoff.
+
 Version **1.4.1** connects user-initiated popups to their opener in the same Space and profile. Popups open as tabs; requested popup window sizes and positions are not applied. Camera and microphone requests can prompt after asynchronous call setup only in the foreground pane at the requesting origin. Capture still requires an explicit permission decision. Background requests remain blocked. WebRTC IP protection uses the public interface when no valid proxy is configured and blocks non-proxied UDP with a valid proxy.
 
 Source and releases: [Jinzaaaaaaaaa/browser](https://github.com/Jinzaaaaaaaaa/browser). Local browser data and generated packages are excluded from source control. These changes have local regression coverage; live Facebook calling still needs account/device verification.

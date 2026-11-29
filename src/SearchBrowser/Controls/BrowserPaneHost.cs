@@ -42,6 +42,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private string? _activeErrorUrl;
     private bool _hasActiveError;
     private bool _activeErrorUsedHttpBypass;
+    private bool _downloadClaimedNavigation;
     private ulong? _pendingDocumentNavigationId;
     private string? _pendingDocumentNavigationUrl;
     private string? _spellCheckScriptId;
@@ -651,6 +652,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
 
         _permissionDocumentVersion++;
+        _downloadClaimedNavigation = false;
 
         ClearErrorState();
         _hoverStatusPopup.IsOpen = false;
@@ -820,7 +822,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _pendingDocumentNavigationUrl = null;
         }
 
-        if (!e.IsSuccess && !_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
+        bool downloadClaimed = _downloadClaimedNavigation;
+        _downloadClaimedNavigation = false;
+        bool abortedForDownload = !e.IsSuccess && downloadClaimed &&
+            e.WebErrorStatus is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.OperationCanceled;
+
+        if (!e.IsSuccess && !abortedForDownload && !_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
             _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, e.WebErrorStatus.ToString());
 
         Tab.IsLoading = false;
@@ -846,12 +853,34 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                     _ = CapturePreviewAfterLoadAsync();
             }
         }
+        else if (abortedForDownload)
+        {
+            ClearErrorState();
+            if (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+            {
+                if (_isPopup)
+                    CloseRequested?.Invoke(this, EventArgs.Empty);
+                else
+                    _ = NavigateAsync("search://newtab");
+            }
+            else
+            {
+                Tab.Url = core.Source;
+                Tab.DisplayHost = SearchEngineService.GetDisplayHost(core.Source);
+                Tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? Tab.DisplayHost : core.DocumentTitle;
+                Tab.Monogram = SearchEngineService.GetMonogram(Tab.Title, Tab.Url);
+                _currentDocumentHost = Uri.TryCreate(core.Source, UriKind.Absolute, out var srcUri) ? srcUri.Host : null;
+                UpdateSplitHeaderLabels();
+                if (_webView != null && !Tab.IsNewTabPage)
+                    _webView.Visibility = Visibility.Visible;
+            }
+        }
         else if (!string.IsNullOrEmpty(pendingFallback) && NavigationErrorFormatter.IsHttpsUpgradeFailure(e.WebErrorStatus))
         {
             _activeErrorUsedHttpBypass = false;
             ShowErrorState(NavigationErrorFormatter.Format(e.WebErrorStatus, pendingFallback, isHttpsUpgradeWarning: true));
         }
-        else if (NavigationErrorFormatter.ShouldShowErrorPage(e.WebErrorStatus, e.HttpStatusCode))
+        else if (NavigationErrorFormatter.ShouldShowErrorPage(e.WebErrorStatus, e.HttpStatusCode, downloadClaimed))
         {
             var failedUrl = !string.IsNullOrEmpty(_lastNavigatedUrl)
                 ? _lastNavigatedUrl
@@ -1062,6 +1091,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
     private void Core_DownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
     {
+        _downloadClaimedNavigation = true;
         e.Handled = true;
         var op = e.DownloadOperation;
         if (_isPrivate)
