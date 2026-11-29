@@ -1,0 +1,66 @@
+<Window x:Class="SearchBrowser.Views.PermissionPromptDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        SizeToContent="WidthAndHeight"
+        FontFamily="{StaticResource UiFont}">
+    <Border x:Name="DialogCardBorder"
+            Width="410"
+            Background="{DynamicResource BgCardBrush}"
+            BorderBrush="{DynamicResource BorderStrongBrush}"
+            BorderThickness="1"
+            CornerRadius="10"
+            Padding="22">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="6" Opacity="0.36" />
+        </Border.Effect>
+        <StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                <Border Width="26" Height="26" CornerRadius="6"
+                        Background="{DynamicResource AccentSoftBrush}"
+                        Margin="0,0,9,0">
+                    <TextBlock Text="&#xE72E;" FontFamily="{StaticResource IconFont}" FontSize="12.5"
+                               Foreground="{DynamicResource FocusRingBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+                <TextBlock Text="SITE PERMISSION"
+                           FontSize="10.5"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextMutedBrush}"
+                           VerticalAlignment="Center" />
+            </StackPanel>
+
+            <TextBlock x:Name="PromptText"
+                       Text="example.com wants to access Camera"
+                       FontSize="14.5"
+                       FontWeight="Medium"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       TextWrapping="Wrap"
+                       Margin="0,0,0,14" />
+
+            <CheckBox x:Name="RememberCheck"
+                      Content="Remember this decision for this site"
+                      IsChecked="True"
+                      Foreground="{DynamicResource TextSecondaryBrush}"
+                      FontSize="12.5"
+                      Margin="0,0,0,18" />
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Content="Block"
+                        Style="{StaticResource DangerPillButtonStyle}"
+                        Click="Block_Click"
+                        Margin="0,0,8,0"
+                        MinWidth="84" />
+                <Button Content="Allow"
+                        Style="{StaticResource PrimaryPillButtonStyle}"
+                        Click="Allow_Click"
+                        MinWidth="84" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

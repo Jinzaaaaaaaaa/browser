@@ -1,0 +1,9 @@
+<Project>
+  <PropertyGroup>
+    <SearchBrowserReleaseRepo Condition="'$(SearchBrowserReleaseRepo)' == ''">Jinzaaaaaaaaa/browser</SearchBrowserReleaseRepo>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="SearchBrowserReleaseRepo" Value="$(SearchBrowserReleaseRepo)" />
+  </ItemGroup>
+</Project>

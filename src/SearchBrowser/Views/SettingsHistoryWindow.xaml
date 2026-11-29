@@ -1,0 +1,1856 @@
+<Window x:Class="SearchBrowser.Views.SettingsHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:helpers="clr-namespace:SearchBrowser.Helpers"
+        Title="Settings — Search Browser"
+        Width="980"
+        Height="680"
+        MinWidth="820"
+        MinHeight="560"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource BgCanvasBrush}"
+        FontFamily="{StaticResource UiFont}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="0"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="0"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <helpers:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
+    </Window.Resources>
+
+    <Border x:Name="SettingsRootBorder" BorderBrush="{DynamicResource BorderHairlineBrush}" BorderThickness="1">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="228" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Left Navigation Rail -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource BgSidebarBrush}"
+                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                    BorderThickness="0,0,1,0"
+                    Padding="12,16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <!-- Brand Emblem -->
+                    <StackPanel Orientation="Horizontal" Margin="6,2,6,18">
+                        <Border Width="30" Height="30" CornerRadius="8"
+                                Background="{DynamicResource AccentSoftBrush}"
+                                BorderBrush="{DynamicResource FocusRingBrush}"
+                                BorderThickness="1"
+                                Margin="0,0,10,0">
+                            <TextBlock Text="&#xE721;"
+                                       FontFamily="{StaticResource IconFont}"
+                                       FontSize="13.5"
+                                       Foreground="{DynamicResource FocusRingBrush}"
+                                       HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="Search"
+                                       FontSize="15"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock Text="Settings"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextMutedBrush}" />
+                        </StackPanel>
+                    </StackPanel>
+
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                        <StackPanel>
+                            <Button x:Name="NavGeneralBtn" Content="General" Tag="General"
+                                    helpers:ControlHints.IconGlyph="&#xE713;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavSearchBtn" Content="Search Engine" Tag="Search"
+                                    helpers:ControlHints.IconGlyph="&#xE721;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavPrivacyBtn" Content="Privacy &amp; Security" Tag="Privacy"
+                                    helpers:ControlHints.IconGlyph="&#xEA18;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavPerformanceBtn" Content="Performance" Tag="Performance"
+                                    helpers:ControlHints.IconGlyph="&#xE9D9;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+
+                            <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" Margin="8,8" />
+
+                            <Button x:Name="NavPasswordsBtn" Content="Passwords" Tag="Passwords"
+                                    helpers:ControlHints.IconGlyph="&#xE8D7;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavExtensionsBtn" Content="Extensions" Tag="Extensions"
+                                    helpers:ControlHints.IconGlyph="&#xEA86;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavBookmarksBtn" Content="Bookmarks" Tag="Bookmarks"
+                                    helpers:ControlHints.IconGlyph="&#xE734;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavHistoryBtn" Content="History" Tag="History"
+                                    helpers:ControlHints.IconGlyph="&#xE81C;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavDownloadsBtn" Content="Downloads" Tag="Downloads"
+                                    helpers:ControlHints.IconGlyph="&#xE896;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+
+                            <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" Margin="8,8" />
+
+                            <Button x:Name="NavImportBtn" Content="Import &amp; Backup" Tag="Import"
+                                    helpers:ControlHints.IconGlyph="&#xE8D4;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                            <Button x:Name="NavShortcutsBtn" Content="Shortcuts" Tag="Shortcuts"
+                                    helpers:ControlHints.IconGlyph="&#xE765;"
+                                    Click="Nav_Click" Style="{StaticResource SettingsNavButtonStyle}" />
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource BgCardBrush}"
+                            BorderBrush="{DynamicResource BorderHairlineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="7"
+                            Padding="10,7"
+                            Margin="2,10,2,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource BadgeGreenBrush}"
+                                     VerticalAlignment="Center" Margin="0,0,7,0" />
+                            <TextBlock Text="Local-first · Zero Telemetry"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Border>
+
+            <!-- Right Content Area -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="60" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <!-- Drag Header + Search + Close -->
+                <Border Grid.Row="0"
+                        Background="Transparent"
+                        BorderBrush="{DynamicResource BorderHairlineBrush}"
+                        BorderThickness="0,0,0,1"
+                        MouseLeftButtonDown="Header_MouseLeftButtonDown"
+                        Padding="28,0,14,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,16,0">
+                            <TextBlock x:Name="SectionTitleText"
+                                       Text="General"
+                                       FontSize="17"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                            <TextBlock x:Name="SectionSubtitleText"
+                                       Text="Appearance, layout, startup, default browser &amp; updates"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Margin="0,1,0,0" />
+                        </StackPanel>
+
+                        <Border Grid.Column="1"
+                                Width="220"
+                                Height="32"
+                                CornerRadius="8"
+                                Background="{DynamicResource BgElevatedBrush}"
+                                BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1"
+                                VerticalAlignment="Center"
+                                Margin="0,0,10,0"
+                                Padding="10,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="&#xE721;"
+                                           FontFamily="{StaticResource IconFont}"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,7,0" />
+                                <Grid Grid.Column="1">
+                                    <TextBlock x:Name="SettingsSearchPlaceholder"
+                                               Text="Search settings..."
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               VerticalAlignment="Center"
+                                               IsHitTestVisible="False" />
+                                    <TextBox x:Name="SettingsSearchBox"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             CaretBrush="{DynamicResource FocusRingBrush}"
+                                             FontSize="12"
+                                             VerticalAlignment="Center"
+                                             TextChanged="SettingsSearchBox_TextChanged" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <Button Grid.Column="2"
+                                Content="&#xE8BB;"
+                                Style="{StaticResource WindowCloseCaptionButtonStyle}"
+                                Width="34"
+                                Height="30"
+                                VerticalAlignment="Center"
+                                Click="Close_Click" />
+                    </Grid>
+                </Border>
+
+                <!-- Search Results Panel -->
+                <ScrollViewer x:Name="SettingsSearchResultsPanel"
+                              Grid.Row="1"
+                              Padding="28,20,28,28"
+                              Visibility="Collapsed"
+                              VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <TextBlock x:Name="SettingsSearchResultsHeader"
+                                   Text="SEARCH RESULTS"
+                                   FontSize="10.5"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="2,0,0,10" />
+                        <TextBlock x:Name="SettingsSearchEmptyText"
+                                   Text="No matching settings found."
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Visibility="Collapsed"
+                                   Margin="2,6,0,0" />
+                        <ListBox x:Name="SettingsSearchResultsList"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                 PreviewMouseLeftButtonUp="SettingsSearchResultsList_Click">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgCardBrush}"
+                                            BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="10"
+                                            Padding="16,12"
+                                            Margin="0,0,0,6"
+                                            Cursor="Hand">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,16,0">
+                                                <TextBlock Text="{Binding Title}"
+                                                           FontSize="13"
+                                                           FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Subtitle}"
+                                                           FontSize="11.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <Border Grid.Column="1"
+                                                    Background="{DynamicResource BgElevatedBrush}"
+                                                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="6"
+                                                    Padding="9,3.5"
+                                                    VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding SectionLabel}"
+                                                           FontSize="11"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 1: General -->
+                <ScrollViewer x:Name="GeneralPanel" Grid.Row="1" Padding="28,20,28,28" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <TextBlock Text="APPEARANCE &amp; LAYOUT" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Theme" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Switch between dark slate and light daylight surfaces" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="204" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                            <UniformGrid Columns="2">
+                                                <Button x:Name="ThemeDarkBtn" Style="{StaticResource SegmentedButtonStyle}" Click="ThemeDark_Click" Margin="0,0,2,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE708;" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Dark" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button x:Name="ThemeLightBtn" Style="{StaticResource SegmentedButtonStyle}" Click="ThemeLight_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE706;" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Light" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </UniformGrid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Navigation layout" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Choose between a top tab strip or a vertical sidebar" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="204" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                            <UniformGrid Columns="2">
+                                                <Button x:Name="LayoutSidebarBtn" Style="{StaticResource SegmentedButtonStyle}" Click="LayoutSidebar_Click" Margin="0,0,2,0">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE8A0;" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Sidebar" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button x:Name="LayoutTopBtn" Style="{StaticResource SegmentedButtonStyle}" Click="LayoutTop_Click">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="&#xE737;" FontFamily="{StaticResource IconFont}" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="Top Bar" VerticalAlignment="Center" />
+                                                    </StackPanel>
+                                                </Button>
+                                            </UniformGrid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="ShowBookmarksBarCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Show bookmarks bar"
+                                          helpers:ControlHints.Subtitle="Display the bookmarks bar below the omnibox (Ctrl+Shift+B)"
+                                          Checked="AppearanceToggle_Changed"
+                                          Unchecked="AppearanceToggle_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="CenterAddressBarCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Centered address bar"
+                                          helpers:ControlHints.Subtitle="Center the address and search prompt inside the toolbar"
+                                          Checked="AppearanceToggle_Changed"
+                                          Unchecked="AppearanceToggle_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="RoundedContentFrameCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Rounded content frame"
+                                          helpers:ControlHints.Subtitle="Show a subtle rounded border around web pages in Top Bar mode"
+                                          Checked="AppearanceToggle_Changed"
+                                          Unchecked="AppearanceToggle_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="ShowNewTabClockCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Show clock &amp; greeting on New Tab"
+                                          helpers:ControlHints.Subtitle="Display the live clock, date, and greeting above the search box"
+                                          Checked="AppearanceToggle_Changed"
+                                          Unchecked="AppearanceToggle_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="SpellCheckingCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Spell checking in web text fields"
+                                          helpers:ControlHints.Subtitle="Highlight misspelled words inside text inputs and rich editors across websites"
+                                          Checked="AppearanceToggle_Changed"
+                                          Unchecked="AppearanceToggle_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Link Peek shortcut" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Hold modifier while clicking any link to preview in an overlay card" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <Border Grid.Column="1" Width="204" Background="{DynamicResource BgElevatedBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                BorderThickness="1" CornerRadius="8" Padding="3" VerticalAlignment="Center">
+                                            <UniformGrid Columns="2">
+                                                <Button x:Name="PeekShiftBtn" Content="Shift + Click" Style="{StaticResource SegmentedButtonStyle}"
+                                                        Click="PeekShift_Click" Margin="0,0,2,0" />
+                                                <Button x:Name="PeekAltBtn" Content="Alt + Click" Style="{StaticResource SegmentedButtonStyle}"
+                                                        Click="PeekAlt_Click" />
+                                            </UniformGrid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="ON STARTUP &amp; DATA" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <CheckBox x:Name="RestoreSessionCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Restore spaces and open tabs on launch"
+                                          helpers:ControlHints.Subtitle="Reopens your workspaces cleanly on startup with crash recovery protection"
+                                          Checked="RestoreSessionCheck_Changed"
+                                          Unchecked="RestoreSessionCheck_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Local data directory" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock x:Name="DataPathText"
+                                                       FontSize="11.5"
+                                                       FontFamily="{StaticResource MonoFont}"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Margin="0,2,0,0" />
+                                            <TextBlock x:Name="StorageProtectionText"
+                                                       FontSize="11"
+                                                       TextWrapping="Wrap"
+                                                       Margin="0,4,0,0" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Open Data Folder"
+                                                Style="{StaticResource PillButtonStyle}"
+                                                Height="34"
+                                                VerticalAlignment="Center"
+                                                Click="OpenDataFolder_Click" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="DEFAULT BROWSER" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                    <TextBlock x:Name="DefaultBrowserStatusText" Text="Checking registration..."
+                                               FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock Text="Registers per-user (HKCU) HTTP/HTTPS &amp; HTML file associations without admin privileges."
+                                               FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="RegisterBrowserBtn" Content="Register &amp; Open Default Apps"
+                                            Style="{StaticResource PrimaryPillButtonStyle}" Height="34" Click="RegisterDefaultBrowser_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="UnregisterBrowserBtn" Content="Unregister"
+                                            Style="{StaticResource PillButtonStyle}" Height="34" Click="UnregisterDefaultBrowser_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="ABOUT &amp; UPDATES" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                    <TextBlock x:Name="AppVersionText" Text="Search Browser v1.4.1"
+                                               FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <TextBlock x:Name="UpdateStatusText"
+                                               Text="Manual checks only — Search Browser never auto-pings GitHub on startup."
+                                               FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="InstallUpdateBtn" Content="Install Update"
+                                            Style="{StaticResource PillButtonStyle}" Height="34" Click="InstallUpdate_Click"
+                                            Margin="0,0,8,0" Visibility="Collapsed" />
+                                    <Button x:Name="CheckUpdatesBtn" Content="Check for Updates"
+                                            Style="{StaticResource PillButtonStyle}" Height="34" Click="CheckUpdates_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="RebuildAppBtn" Content="Rebuild from Source"
+                                            Style="{StaticResource PillButtonStyle}" Height="34" Click="RebuildApp_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 2: Search Engine -->
+                <ScrollViewer x:Name="SearchPanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <TextBlock Text="SEARCH ENGINE" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Border Padding="18,13" MinHeight="52">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                                <TextBlock Text="Default search engine" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="Used for address bar queries and New Tab searches" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <ComboBox x:Name="SearchEngineCombo" Grid.Column="1" Width="204" Height="34" VerticalAlignment="Center"
+                                                      SelectionChanged="SearchEngineCombo_SelectionChanged">
+                                                <ComboBoxItem Content="Google" />
+                                                <ComboBoxItem Content="DuckDuckGo" />
+                                                <ComboBoxItem Content="Bing" />
+                                                <ComboBoxItem Content="Brave" />
+                                                <ComboBoxItem Content="Kagi" />
+                                                <ComboBoxItem Content="Custom" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <StackPanel x:Name="CustomEnginePanel" Visibility="Collapsed" Margin="0,12,0,0">
+                                            <TextBlock Text="Custom Search URL Template (use {query})" FontSize="11.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,6" />
+                                            <TextBox x:Name="CustomEngineBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                                     helpers:ControlHints.Placeholder="https://example.com/?q={query}"
+                                                     LostFocus="CustomEngineBox_LostFocus" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="SearchSuggestionsCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Live search suggestions"
+                                          helpers:ControlHints.Subtitle="Cookieless autocomplete while typing (always disabled in Private windows)"
+                                          Checked="SearchSuggestionsCheck_Changed" Unchecked="SearchSuggestionsCheck_Changed" />
+                                <TextBlock x:Name="SuggestionProviderText" TextWrapping="Wrap" FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="18,0,18,14" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="SITE SEARCH SHORTCUTS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                        <TextBlock Text="Quick Site Bangs" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock Text="Type @keyword query in the search bar or Ctrl+K bar to jump directly" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                    </StackPanel>
+                                    <Button Grid.Column="1" Content="Reset Defaults" Style="{StaticResource PillButtonStyle}" Height="32" Padding="12,0"
+                                            VerticalAlignment="Center" Click="ResetBangs_Click" />
+                                </Grid>
+
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80" />
+                                        <ColumnDefinition Width="136" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="BangKeywordBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="gh" ToolTip="Keyword (e.g. gh)" Margin="0,0,8,0" />
+                                    <TextBox x:Name="BangNameBox" Grid.Column="1" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="GitHub" ToolTip="Name (e.g. GitHub)" Margin="0,0,8,0" />
+                                    <TextBox x:Name="BangUrlBox" Grid.Column="2" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="https://github.com/search?q={query}" ToolTip="URL with {query}" Margin="0,0,8,0" />
+                                    <Button Grid.Column="3" Content="Add" Style="{StaticResource PillButtonStyle}" Height="34" Padding="14,0" Click="AddBang_Click" />
+                                </Grid>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" Margin="0,0,0,8" />
+
+                                <ListBox x:Name="BangsListBox" MaxHeight="280" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="6,4">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="74" />
+                                                    <ColumnDefinition Width="136" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Text="{Binding Keyword, StringFormat=@{0}}" FontFamily="{StaticResource MonoFont}" FontSize="12"
+                                                           Foreground="{DynamicResource FocusRingBrush}" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12.5" FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding UrlTemplate}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                <Button Grid.Column="3" Content="&#xE711;" FontFamily="{StaticResource IconFont}" Tag="{Binding Keyword}"
+                                                        Style="{StaticResource MinimalIconButtonStyle}"
+                                                        FontSize="9.5" MinWidth="26" MinHeight="26" Click="RemoveBang_Click" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 3: Privacy & Security -->
+                <ScrollViewer x:Name="PrivacyPanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Border Padding="18,16">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <Border Width="38" Height="38" CornerRadius="8"
+                                                    Background="{DynamicResource BadgeGreenSoftBrush}"
+                                                    BorderBrush="{DynamicResource BadgeGreenBrush}"
+                                                    BorderThickness="1"
+                                                    Margin="0,0,12,0">
+                                                <TextBlock Text="&#xEA18;" FontFamily="{StaticResource IconFont}" FontSize="17"
+                                                           Foreground="{DynamicResource BadgeGreenBrush}"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="Ad &amp; Tracker Shield" FontSize="14.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock x:Name="TotalBlockedText"
+                                                           Text="0 ads &amp; trackers blocked"
+                                                           FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource BadgeGreenBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Clear Browsing Data"
+                                                Style="{StaticResource DangerPillButtonStyle}"
+                                                Height="34"
+                                                VerticalAlignment="Center"
+                                                Click="ClearBrowsingData_Click" />
+                                    </Grid>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+
+                                <CheckBox x:Name="AdBlockCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Block ads, video pre-rolls, and sponsored slots"
+                                          helpers:ControlHints.Subtitle="Uses native network blocking, document-start JSON pruning, and CSS hiding — zero extensions needed"
+                                          Checked="AdBlockSettings_Changed" Unchecked="AdBlockSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="TrackerBlockCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Block analytics, beacons, and cross-site trackers"
+                                          Checked="AdBlockSettings_Changed" Unchecked="AdBlockSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="StripTrackingCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Strip URL tracking parameters"
+                                          helpers:ControlHints.Subtitle="Automatically cleans utm_*, fbclid, gclid, igshid, and referral query tags"
+                                          Checked="AdBlockSettings_Changed" Unchecked="AdBlockSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="HttpsOnlyCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="HTTPS-Only Mode"
+                                          helpers:ControlHints.Subtitle="Upgrades plain HTTP connections to HTTPS automatically with site fallback confirmation"
+                                          Checked="AdBlockSettings_Changed" Unchecked="AdBlockSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="CookieBannersCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Hide cookie-consent banners automatically"
+                                          Checked="AdBlockSettings_Changed" Unchecked="AdBlockSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="SiteDiagnosticsCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Collect local site diagnostics"
+                                          helpers:ControlHints.Subtitle="Opt-in only. Stores local host, status, and safe error categories; excludes URLs, console text, cookies, headers, and authentication values. Log stops at 2 MB."
+                                          Checked="SiteDiagnosticsSettings_Changed" Unchecked="SiteDiagnosticsSettings_Changed" />
+                                <TextBlock x:Name="SiteDiagnosticsPathText"
+                                           Margin="18,0,18,12"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           TextWrapping="Wrap" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Network & Tracking Hardening -->
+                        <TextBlock Text="NETWORK &amp; TRACKING HARDENING" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="WebView2 Tracking Prevention" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Controls third-party tracker storage partitioning inside Chromium profiles" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="TrackingPreventionCombo" Grid.Column="1" Width="204" Height="34" VerticalAlignment="Center"
+                                                  SelectionChanged="TrackingPreventionCombo_SelectionChanged">
+                                            <ComboBoxItem Content="Strict" />
+                                            <ComboBoxItem Content="Balanced" />
+                                            <ComboBoxItem Content="Basic" />
+                                            <ComboBoxItem Content="None" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="SendGpcCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Global Privacy Control (Sec-GPC: 1)"
+                                          helpers:ControlHints.Subtitle="Sends Sec-GPC header and sets navigator.globalPrivacyControl"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="SendDntCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Send Do Not Track (DNT: 1) header"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="StripRefererCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Strip Referer header on cross-site requests"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="WebRtcProtectionCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Block WebRTC local &amp; VPN IP leaks"
+                                          helpers:ControlHints.Subtitle="Applies after browser restart"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="HardenChromiumCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Disable Chromium Privacy Sandbox / Topics / Attribution"
+                                          helpers:ControlHints.Subtitle="Applies after browser restart"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="AutoUpdateFiltersCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Auto-update filter lists weekly in background"
+                                          helpers:ControlHints.Subtitle="Contacts the enabled filter-list providers, including EasyList and Peter Lowe, to download rules."
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="RemoteFaviconsCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Download bookmark icons"
+                                          helpers:ControlHints.Subtitle="Sends bookmark hostnames to Google and DuckDuckGo icon services. Off by default and always off in Private windows."
+                                          Checked="RemoteFaviconsCheck_Changed" Unchecked="RemoteFaviconsCheck_Changed" />
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <Border Padding="18,13" MinHeight="52">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                                <TextBlock Text="DNS-over-HTTPS (DoH)" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="Encrypted DNS resolver (applies after restart)" FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <ComboBox x:Name="DohPresetCombo" Grid.Column="1" Width="204" Height="34" VerticalAlignment="Center"
+                                                      SelectionChanged="DohPresetCombo_SelectionChanged">
+                                                <ComboBoxItem Content="System Default" />
+                                                <ComboBoxItem Content="Quad9" />
+                                                <ComboBoxItem Content="Cloudflare" />
+                                                <ComboBoxItem Content="Mullvad" />
+                                                <ComboBoxItem Content="Custom" />
+                                            </ComboBox>
+                                        </Grid>
+                                        <TextBox x:Name="CustomDohBox"
+                                                 Style="{StaticResource MinimalTextBoxStyle}"
+                                                 Height="34"
+                                                 helpers:ControlHints.Placeholder="https://dns.example.net/dns-query"
+                                                 ToolTip="https://dns.example.net/dns-query"
+                                                 Visibility="Collapsed"
+                                                 Margin="0,10,0,0"
+                                                 LostFocus="CustomDohBox_LostFocus" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Clear Data On Exit -->
+                        <TextBlock Text="CLEAR DATA ON EXIT" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <CheckBox x:Name="ClearCookiesOnExitCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Clear cookies across open Spaces on exit"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="ClearCacheOnExitCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Clear disk &amp; cache storage across open Spaces on exit"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="ClearHistoryOnExitCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Clear browsing history on exit"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Cookie Manager -->
+                        <TextBlock Text="COOKIE MANAGER (ACTIVE SPACE)" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CookieSearchBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="Filter cookies by domain..."
+                                             Margin="0,0,8,0"
+                                             TextChanged="CookieSearchBox_TextChanged" />
+                                    <Button Grid.Column="1" Content="Refresh" Style="{StaticResource PillButtonStyle}" Height="34"
+                                            Margin="0,0,8,0" Click="RefreshCookies_Click" />
+                                    <Button Grid.Column="2" Content="Clear All Cookies" Style="{StaticResource DangerPillButtonStyle}" Height="34"
+                                            Click="ClearAllCookies_Click" />
+                                </Grid>
+                                <TextBlock x:Name="CookieStatusText" Text="Loading cookies..."
+                                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,6" />
+                                <ListBox x:Name="CookiesListBox" MaxHeight="160" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="4,3">
+                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Domain}" FontSize="12.5" FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,8,0" />
+                                                    <TextBlock Text="{Binding Summary}" FontSize="11.5"
+                                                               Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                                <Button Content="Delete" Tag="{Binding}" HorizontalAlignment="Right"
+                                                        Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}"
+                                                        FontSize="11" Click="DeleteDomainCookies_Click" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- EasyList / EasyPrivacy Subscriptions -->
+                        <TextBlock Text="FILTER LIST SUBSCRIPTIONS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,12">
+                                    <TextBlock x:Name="FilterStatusText"
+                                               Text="Download ABP filter lists for comprehensive ad/tracker coverage."
+                                               FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
+                                    <Button x:Name="UpdateFiltersBtn" Content="Update Filter Lists"
+                                            Style="{StaticResource PrimaryPillButtonStyle}" Height="34" HorizontalAlignment="Right"
+                                            Click="UpdateFilters_Click" />
+                                </Grid>
+
+                                <ItemsControl x:Name="FilterListsControl" Margin="0,0,0,12">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource BgElevatedBrush}" CornerRadius="8" Padding="12,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <CheckBox IsChecked="{Binding Enabled}" Tag="{Binding}"
+                                                              Checked="FilterEnabled_Changed" Unchecked="FilterEnabled_Changed"
+                                                              VerticalAlignment="Center" Margin="0,0,10,0" />
+                                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                                        <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="Medium"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock FontSize="11" Foreground="{DynamicResource TextMutedBrush}" TextTrimming="CharacterEllipsis">
+                                                            <Run Text="{Binding RuleCount, Mode=OneWay}" /><Run Text=" rules · " /><Run Text="{Binding Url, Mode=OneWay}" />
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="2" Content="Remove" Tag="{Binding}"
+                                                            Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}"
+                                                            FontSize="11" Click="RemoveFilterList_Click" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CustomFilterNameBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="List Name" Margin="0,0,8,0" />
+                                    <TextBox x:Name="CustomFilterUrlBox" Grid.Column="1" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="https://...filter.txt" Margin="0,0,8,0" />
+                                    <Button Grid.Column="2" Content="Add List" Style="{StaticResource PillButtonStyle}" Height="34" Click="AddFilterList_Click" />
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Site Permissions -->
+                        <TextBlock Text="PER-SITE PERMISSIONS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,6">
+                                    <TextBlock x:Name="PermissionsEmptyText" Text="No saved site permission decisions yet."
+                                               FontSize="12" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                                    <Button Content="Clear All" Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}" FontSize="11"
+                                            HorizontalAlignment="Right" Click="ClearAllPermissions_Click" />
+                                </Grid>
+                                <ListBox x:Name="PermissionsListBox" MaxHeight="135" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="4,2">
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <TextBlock Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" FontSize="12.5">
+                                                        <Run Text="{Binding Host, Mode=OneWay}" /><Run Text=" · " /><Run Text="{Binding PermissionKind, Mode=OneWay}" /><Run Text=" → " /><Run Text="{Binding Decision, Mode=OneWay}" />
+                                                    </TextBlock>
+                                                    <TextBlock Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap">
+                                                        <Run Text="Space: " /><Run Text="{Binding SpaceId, Mode=OneWay, TargetNullValue='Legacy unscoped rule (inactive)'}" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                                    <Button Content="Toggle" Tag="{Binding}" FontSize="11" Click="TogglePermissionRule_Click" Margin="0,0,4,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource MinimalIconButtonStyle}">
+                                                                <Style.Triggers><DataTrigger Binding="{Binding IsLegacy}" Value="True"><Setter Property="IsEnabled" Value="False" /></DataTrigger></Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
+                                                    <Button Content="Remove" Tag="{Binding}" Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}" FontSize="11"
+                                                            Click="RemovePermissionRule_Click" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Zapped Elements -->
+                        <TextBlock Text="HIDDEN ELEMENTS BY SITE" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <TextBlock x:Name="ZappedEmptyText" Text="No elements hidden yet. Press Ctrl+Shift+H on any page to zap clutter."
+                                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}" />
+                                <ListBox x:Name="ZappedHostsBox" MaxHeight="115" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="4,2">
+                                                <TextBlock Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" FontSize="12.5">
+                                                    <Run Text="{Binding Key, Mode=OneWay}" /><Run Text=" (" /><Run Text="{Binding Value.Count, Mode=OneWay}" /><Run Text=" hidden)" />
+                                                </TextBlock>
+                                                <Button Content="Reset" Tag="{Binding Key}" HorizontalAlignment="Right"
+                                                        Style="{StaticResource MinimalIconButtonStyle}" FontSize="11"
+                                                        Click="ResetZappedHost_Click" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="SITE ALLOWLIST (ADS ALLOWED)" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="AllowlistInputBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="Enter domain (e.g. example.com)"
+                                             Margin="0,0,8,0" />
+                                    <Button Grid.Column="1" Content="Add" Style="{StaticResource PillButtonStyle}" Height="34"
+                                            Click="AddAllowlist_Click" />
+                                </Grid>
+                                <ListBox x:Name="AllowlistBox" MaxHeight="110" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="4,2">
+                                                <TextBlock Text="{Binding}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           VerticalAlignment="Center" FontSize="12.5" />
+                                                <Button Content="Remove" Tag="{Binding}" HorizontalAlignment="Right"
+                                                        Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}" FontSize="11"
+                                                        Click="RemoveAllowlist_Click" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="CUSTOM BLOCKED DOMAINS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="CustomBlockInputBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="Enter domain to block (e.g. tracker.example.com)"
+                                             Margin="0,0,8,0" />
+                                    <Button Grid.Column="1" Content="Block" Style="{StaticResource PillButtonStyle}" Height="34"
+                                            Click="AddCustomBlock_Click" />
+                                </Grid>
+                                <ListBox x:Name="CustomBlockBox" MaxHeight="110" Background="Transparent" BorderThickness="0"
+                                         ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="4,2">
+                                                <TextBlock Text="{Binding}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           VerticalAlignment="Center" FontSize="12.5" />
+                                                <Button Content="Remove" Tag="{Binding}" HorizontalAlignment="Right"
+                                                        Style="{StaticResource MinimalIconButtonStyle}" Foreground="{DynamicResource DangerBrush}" FontSize="11"
+                                                        Click="RemoveCustomBlock_Click" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 4: Performance -->
+                <ScrollViewer x:Name="PerformancePanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <TextBlock Text="MEMORY SAVER" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0">
+                            <StackPanel>
+                                <CheckBox x:Name="MemorySaverCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Sleep inactive background tabs"
+                                          helpers:ControlHints.Subtitle="Automatically suspends idle tabs to keep memory footprint minimal"
+                                          Checked="MemorySaver_Changed" Unchecked="MemorySaver_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <Border Padding="18,13" MinHeight="52">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Sleep inactive tabs after" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                                            <TextBox x:Name="SleepMinutesBox" Width="60" Height="32" Margin="10,0" Style="{StaticResource MinimalTextBoxStyle}"
+                                                     Padding="8,4" HorizontalContentAlignment="Center" LostFocus="SleepMinutesBox_LostFocus" />
+                                            <TextBlock Text="minutes" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1" Content="Open Memory Monitor (Shift+Esc)" Style="{StaticResource PillButtonStyle}"
+                                                Height="34" VerticalAlignment="Center" Click="OpenTaskManager_Click" />
+                                    </Grid>
+                                </Border>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 5: Extensions -->
+                <ScrollViewer x:Name="ExtensionsPanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,16" Margin="0,0,0,20">
+                            <StackPanel>
+                                <TextBlock Text="Chromium Extensions (WebView2)" FontSize="14.5" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextPrimaryBrush}" Margin="0,0,0,4" />
+                                <TextBlock Text="Install extensions from a Chrome Web Store URL/ID or load an unpacked extension folder into the active Space's profile. Built-in Ad Shield already handles web ads without extensions."
+                                           FontSize="12" Foreground="{DynamicResource TextMutedBrush}" TextWrapping="Wrap" Margin="0,0,0,14" />
+
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="ExtensionStoreBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                             helpers:ControlHints.Placeholder="Paste Chrome Web Store URL or 32-char Extension ID..."
+                                             Margin="0,0,8,0" />
+                                    <Button x:Name="InstallStoreExtBtn" Grid.Column="1" Content="Install from Store"
+                                            Style="{StaticResource PrimaryPillButtonStyle}" Height="34" Click="InstallStoreExtension_Click" Margin="0,0,8,0" />
+                                    <Button Grid.Column="2" Content="Load Unpacked..."
+                                            Style="{StaticResource PillButtonStyle}" Height="34" Click="LoadUnpackedExtension_Click" />
+                                </Grid>
+
+                                <TextBlock x:Name="ExtensionStatusText" Text="" FontSize="11.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="INSTALLED IN ACTIVE SPACE" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <TextBlock x:Name="ExtensionsEmptyText" Text="No extensions installed in this Space yet."
+                                   FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <ItemsControl x:Name="ExtensionsListBox">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                            BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*" /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+                                            <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                                <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Id}" FontSize="11" FontFamily="{StaticResource MonoFont}"
+                                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" />
+                                                <TextBlock Text="{Binding PermissionSummary}" TextWrapping="Wrap" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,4,0,0" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Content="Review" Tag="{Binding Id}" Style="{StaticResource PillButtonStyle}" Height="32"
+                                                        Click="ReviewExtension_Click" Margin="0,0,8,0" />
+                                                <Button Tag="{Binding Id}" Style="{StaticResource PillButtonStyle}" Height="32"
+                                                        Content="{Binding ToggleLabel}" Click="ToggleExtension_Click" Margin="0,0,8,0" />
+                                                <Button Content="Remove" Tag="{Binding Id}" Style="{StaticResource DangerPillButtonStyle}" Height="32"
+                                                        Click="RemoveExtension_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 6: Passwords & Vault -->
+                <ScrollViewer x:Name="PasswordsPanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
+                            <StackPanel>
+                                <Border Padding="18,14">
+                                    <TextBlock Text="Autofill &amp; Local Encrypted Vault" FontSize="14.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </Border>
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="PasswordAutosaveCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Built-in WebView2 password save prompts"
+                                          helpers:ControlHints.Subtitle="Offers to remember passwords in non-private Spaces"
+                                          Checked="AutofillSettings_Changed" Unchecked="AutofillSettings_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="GeneralAutofillCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="General form autofill"
+                                          helpers:ControlHints.Subtitle="Autofills saved addresses and form inputs"
+                                          Checked="AutofillSettings_Changed" Unchecked="AutofillSettings_Changed" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="ADD CREDENTIAL TO DPAPI VAULT (ENCRYPTED FOR CURRENT WINDOWS USER)" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="160" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="VaultHostBox" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                         helpers:ControlHints.Placeholder="github.com" Margin="0,0,8,0" />
+                                <TextBox x:Name="VaultUserBox" Grid.Column="1" Style="{StaticResource MinimalTextBoxStyle}" Height="34"
+                                         helpers:ControlHints.Placeholder="Username or Email" Margin="0,0,8,0" />
+                                <PasswordBox x:Name="VaultPassBox" Grid.Column="2" Height="34"
+                                             helpers:ControlHints.Placeholder="Password" Margin="0,0,8,0" />
+                                <Button Grid.Column="3" Content="Save Login" Style="{StaticResource PrimaryPillButtonStyle}" Height="34" Click="AddVaultLogin_Click" />
+                            </Grid>
+                        </Border>
+
+                        <TextBlock Text="SAVED LOGINS (PRESS CTRL+SHIFT+U ON A SITE TO AUTOFILL)" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <TextBlock x:Name="VaultEmptyText" Text="No saved logins in your local DPAPI vault yet."
+                                   FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <ItemsControl x:Name="VaultListBox">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                            BorderThickness="1" CornerRadius="10" Padding="16,12" Margin="0,0,0,8">
+                                        <Grid>
+                                            <StackPanel VerticalAlignment="Center">
+                                                <TextBlock Text="{Binding SiteHost}" FontSize="13.5" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                <TextBlock Text="{Binding Username}" FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                <Button Content="Autofill" Tag="{Binding}" Style="{StaticResource PrimaryPillButtonStyle}"
+                                                        Height="32" Padding="12,0" Click="VaultAutofill_Click" Margin="0,0,6,0" />
+                                                <Button Content="Copy User" Tag="{Binding}" Style="{StaticResource PillButtonStyle}"
+                                                        Height="32" Padding="12,0" Click="VaultCopyUser_Click" Margin="0,0,6,0" />
+                                                <Button Content="Copy Pass" Tag="{Binding}" Style="{StaticResource PillButtonStyle}"
+                                                        Height="32" Padding="12,0" Click="VaultCopyPass_Click" Margin="0,0,6,0" />
+                                                <Button Content="Delete" Tag="{Binding Id}" Style="{StaticResource DangerPillButtonStyle}"
+                                                        Height="32" Padding="12,0" Click="VaultDelete_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 7: Import & Backup -->
+                <ScrollViewer x:Name="ImportPanel" Grid.Row="1" Padding="28,20,28,28" Visibility="Collapsed" VerticalScrollBarVisibility="Auto">
+                    <StackPanel MaxWidth="760">
+                        <TextBlock Text="IMPORT BOOKMARKS FROM INSTALLED BROWSERS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <TextBlock x:Name="NoBrowsersDetectedText"
+                                           Text="No local Chromium/Edge/Brave/Vivaldi/Arc bookmark files detected automatically."
+                                           FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" Visibility="Collapsed" />
+                                <ItemsControl x:Name="DetectedBrowsersList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,6">
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="13.5" FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}">
+                                                        <Run Text="{Binding EstimatedBookmarks, Mode=OneWay}" /><Run Text=" bookmarks found" />
+                                                    </TextBlock>
+                                                </StackPanel>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Button Content="Import to Current Space" Tag="{Binding}" Style="{StaticResource PillButtonStyle}"
+                                                            Height="32" Click="ImportBrowserCurrent_Click" Margin="0,0,8,0" />
+                                                    <Button Content="Import to New Space" Tag="{Binding}" Style="{StaticResource PillButtonStyle}"
+                                                            Height="32" Click="ImportBrowserNewSpace_Click" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" Margin="0,12" />
+                                <Grid>
+                                    <TextBlock Text="Import from exported bookmarks.html (Firefox, Safari, Zen, Chrome)"
+                                               FontSize="12.5" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                    <Button Content="Import HTML..." Style="{StaticResource PillButtonStyle}"
+                                            Height="34" HorizontalAlignment="Right" Click="ImportHtmlBookmarks_Click" />
+                                </Grid>
+                                <TextBlock x:Name="ImportStatusText" Text="" FontSize="12"
+                                           Foreground="{DynamicResource BadgeGreenBrush}" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="PORTABLE ENCRYPTED BACKUP" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14" Margin="0,0,0,20">
+                            <StackPanel>
+                                <TextBlock Text="Backups include settings, Spaces, tabs, and bookmarks. Choose a passphrase to restore on another device. History, downloads, profiles, and the password vault are excluded. Older DPAPI backups still import on the Windows profile that created them."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,12" />
+                                <WrapPanel>
+                                    <Button Content="Export Portable Backup..." Style="{StaticResource PrimaryPillButtonStyle}"
+                                            Height="34" Click="ExportBackup_Click" Margin="0,0,10,0" />
+                                    <Button x:Name="RestoreBackupButton" Content="Restore Backup..." Style="{StaticResource PillButtonStyle}"
+                                            Height="34" Click="RestoreBackup_Click" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="LOCAL RECOVERY SNAPSHOTS" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,0,0,8" />
+                        <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14">
+                            <StackPanel>
+                                <TextBlock Text="Search Browser keeps up to six compressed snapshots each for settings, session, and bookmarks, with a 32 MB total limit."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,10" />
+                                <ListBox x:Name="RecoverySnapshotsList"
+                                         MaxHeight="220"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         SelectionChanged="RecoverySnapshotsList_SelectionChanged">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Background="{DynamicResource BgCanvasBrush}"
+                                                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                    BorderThickness="1" CornerRadius="8" Padding="10,8" Margin="0,0,0,6">
+                                                <Grid>
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Kind}" FontSize="12.5" FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                        <TextBlock Text="{Binding CapturedUtc, StringFormat={}{0:g}}"
+                                                                   FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="UTC" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                                               FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock x:Name="RecoveryEmptyText" Text="No local recovery snapshots yet. They appear after browser data changes."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="2,4,0,4" Visibility="Collapsed" />
+                                <WrapPanel Margin="0,8,0,0">
+                                    <Button Content="Refresh" Style="{StaticResource PillButtonStyle}" Height="32"
+                                            Click="RefreshRecoverySnapshots_Click" Margin="0,0,8,0" />
+                                    <Button x:Name="RestoreRecoverySnapshotButton" Content="Restore Selected..."
+                                            Style="{StaticResource DangerPillButtonStyle}" Height="32"
+                                            Click="RestoreRecoverySnapshot_Click" IsEnabled="False" />
+                                </WrapPanel>
+                                <TextBlock x:Name="RecoveryStatusText" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <TextBlock Text="SYNC THROUGH A CLOUD-SYNCED FOLDER" FontSize="10.5" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="2,20,0,8" />
+                        <Border x:Name="SyncSettingsBorder"
+                                Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1" CornerRadius="10" Padding="18,14">
+                            <StackPanel>
+                                <TextBlock Text="Choose a folder already managed by Google Drive, OneDrive, Proton Drive, Dropbox, or another sync app. Search Browser writes only an encrypted SearchBrowser.sync file and never contacts the provider. Wait until the provider shows up to date. Sync one device at a time."
+                                           FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,12" />
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="SyncFolderPathBox" IsReadOnly="True" Height="34"
+                                             Style="{StaticResource MinimalTextBoxStyle}"
+                                             helpers:ControlHints.Placeholder="Choose a synced folder"
+                                             Margin="0,0,8,0" />
+                                    <Button Grid.Column="1" Content="Choose Folder..." Style="{StaticResource PillButtonStyle}"
+                                            Height="34" Click="BrowseSyncFolder_Click" />
+                                </Grid>
+                                <CheckBox x:Name="RememberSyncPassphraseCheck"
+                                          Content="Remember passphrase on this Windows account (DPAPI protected)"
+                                          Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,0,12" />
+                                <WrapPanel>
+                                    <Button Content="Save Sync Settings" Style="{StaticResource PillButtonStyle}"
+                                            Height="34" Click="SaveSyncSettings_Click" Margin="0,0,8,0" />
+                                    <Button Content="Sync Now" Style="{StaticResource PrimaryPillButtonStyle}"
+                                            Height="34" Click="SyncNow_Click" />
+                                </WrapPanel>
+                                <TextBlock x:Name="SyncStatusText" FontSize="12" TextWrapping="Wrap"
+                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,10,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <!-- Section 8: Bookmarks Manager -->
+                <Grid x:Name="BookmarksPanel" Grid.Row="1" Margin="28,20,28,28" Visibility="Collapsed">
+                    <Grid MaxWidth="760">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Search + Import/Export -->
+                        <Grid Grid.Row="0" Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="BookmarkSearchBox"
+                                     Style="{StaticResource MinimalTextBoxStyle}"
+                                     Height="34"
+                                     helpers:ControlHints.Placeholder="Search bookmarks by title, URL or folder..."
+                                     TextChanged="BookmarkSearchBox_TextChanged"
+                                     Margin="0,0,10,0" />
+                            <Button Grid.Column="1"
+                                    Content="Import HTML..."
+                                    Style="{StaticResource PillButtonStyle}"
+                                    Height="34"
+                                    Padding="12,0"
+                                    Margin="0,0,8,0"
+                                    Click="ImportBookmarksHtml_Click" />
+                            <Button Grid.Column="2"
+                                    Content="Export HTML..."
+                                    Style="{StaticResource PillButtonStyle}"
+                                    Height="34"
+                                    Padding="12,0"
+                                    Click="ExportBookmarksHtml_Click" />
+                        </Grid>
+
+                        <!-- Add Bookmark Card -->
+                        <Border Grid.Row="1"
+                                Background="{DynamicResource BgCardBrush}"
+                                BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="16,14"
+                                Margin="0,0,0,14">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Text="ADD BOOKMARK"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="0,0,0,10" />
+                                <Grid Grid.Row="1">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="BookmarkTitleInput"
+                                             Style="{StaticResource MinimalTextBoxStyle}"
+                                             Height="34"
+                                             helpers:ControlHints.Placeholder="Title"
+                                             KeyDown="BookmarkInput_KeyDown"
+                                             Margin="0,0,8,0" />
+                                    <TextBox x:Name="BookmarkUrlInput"
+                                             Grid.Column="1"
+                                             Style="{StaticResource MinimalTextBoxStyle}"
+                                             Height="34"
+                                             helpers:ControlHints.Placeholder="https://example.com"
+                                             KeyDown="BookmarkInput_KeyDown"
+                                             Margin="0,0,8,0" />
+                                    <TextBox x:Name="BookmarkFolderInput"
+                                             Grid.Column="2"
+                                             Style="{StaticResource MinimalTextBoxStyle}"
+                                             Height="34"
+                                             helpers:ControlHints.Placeholder="Folder (optional)"
+                                             KeyDown="BookmarkInput_KeyDown"
+                                             Margin="0,0,8,0" />
+                                    <Button Grid.Column="3"
+                                            Content="Add Bookmark"
+                                            Style="{StaticResource PrimaryPillButtonStyle}"
+                                            Height="34"
+                                            Padding="14,0"
+                                            Click="AddBookmark_Click" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Status -->
+                        <Grid Grid.Row="2" Margin="2,0,0,8">
+                            <TextBlock x:Name="BookmarkStatusText"
+                                       Text="Saved Bookmarks"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                        </Grid>
+
+                        <!-- Bookmarks List -->
+                        <Grid Grid.Row="3">
+                            <TextBlock x:Name="BookmarkEmptyText"
+                                       Text="No bookmarks found."
+                                       FontSize="13"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       Visibility="Collapsed"
+                                       Margin="2,12,0,0" />
+
+                            <ListBox x:Name="BookmarksListBox"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                     MouseDoubleClick="BookmarksListBox_Open"
+                                     PreviewMouseLeftButtonUp="BookmarksListBox_Open">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource BgCardBrush}"
+                                                BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="10"
+                                                Padding="14,10"
+                                                Margin="0,0,0,6"
+                                                Cursor="Hand">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0" Width="18" Height="18" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <Border CornerRadius="4"
+                                                            Background="{DynamicResource BgElevatedBrush}"
+                                                            Visibility="{Binding HasFavicon, Converter={StaticResource InverseBoolToVis}}">
+                                                        <TextBlock Text="{Binding Monogram}"
+                                                                   FontSize="9.5"
+                                                                   FontWeight="SemiBold"
+                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                   HorizontalAlignment="Center"
+                                                                   VerticalAlignment="Center" />
+                                                    </Border>
+                                                    <Image Source="{Binding FaviconImage}"
+                                                           Width="18"
+                                                           Height="18"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                                           Visibility="{Binding HasFavicon, Converter={StaticResource BoolToVis}}" />
+                                                </Grid>
+                                                <StackPanel Grid.Column="1" Margin="0,0,12,0" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Url}" FontSize="11.5"
+                                                               Foreground="{DynamicResource TextMutedBrush}"
+                                                               TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                                </StackPanel>
+                                                <Border Grid.Column="2"
+                                                        Background="{DynamicResource BgElevatedBrush}"
+                                                        BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6"
+                                                        Padding="8,3"
+                                                        Margin="0,0,10,0"
+                                                        VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Folder}"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                </Border>
+                                                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="Open" Tag="{Binding Url}"
+                                                            Style="{StaticResource PillButtonStyle}"
+                                                            Height="30" Padding="10,0"
+                                                            Click="OpenBookmark_Click" Margin="0,0,6,0" />
+                                                    <Button Content="Delete" Tag="{Binding}"
+                                                            Style="{StaticResource DangerPillButtonStyle}"
+                                                            Height="30" Padding="10,0"
+                                                            Click="DeleteBookmark_Click" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                    </Grid>
+                </Grid>
+
+                <!-- Section 9: History -->
+                <Grid x:Name="HistoryPanel" Grid.Row="1" Margin="28,20,28,28" Visibility="Collapsed">
+                    <Grid MaxWidth="760">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+                            <TextBox x:Name="HistorySearchBox"
+                                     Grid.Row="0"
+                                     Style="{StaticResource MinimalTextBoxStyle}"
+                                     Height="34"
+                                     helpers:ControlHints.Placeholder="Search visited pages by title or URL..."
+                                     TextChanged="HistorySearchBox_TextChanged"
+                                     Margin="0,0,0,10" />
+                            <Grid Grid.Row="1">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="CLEAR HISTORY:"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           Margin="2,0,10,0" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Content="Clear Last Hour"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            Height="30" Padding="10,0" Margin="0,0,6,0"
+                                            Click="ClearHistoryHour_Click" />
+                                    <Button Content="Clear Last 24 Hours"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            Height="30" Padding="10,0" Margin="0,0,6,0"
+                                            Click="ClearHistory24Hours_Click" />
+                                    <Button Content="Clear Last 7 Days"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            Height="30" Padding="10,0" Margin="0,0,6,0"
+                                            Click="ClearHistory7Days_Click" />
+                                    <Button Content="Clear All Time"
+                                            Style="{StaticResource DangerPillButtonStyle}"
+                                            Height="30" Padding="10,0"
+                                            Click="ClearHistoryAllTime_Click" />
+                                </StackPanel>
+                            </Grid>
+                        </Grid>
+
+                        <ListBox x:Name="HistoryListBox"
+                                 Grid.Row="1"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 ItemContainerStyle="{StaticResource CleanListBoxItemStyle}"
+                                 MouseDoubleClick="HistoryListBox_Open"
+                                 PreviewMouseLeftButtonUp="HistoryListBox_Open">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgCardBrush}"
+                                            BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                            BorderThickness="1" CornerRadius="10" Padding="14,10" Margin="0,0,0,6"
+                                            Cursor="Hand">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,14,0">
+                                                <TextBlock Text="{Binding Title}" FontSize="13" FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding Url}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}"
+                                                           TextTrimming="CharacterEllipsis" Margin="0,2,0,0" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding VisitedUtc, StringFormat={}{0:g}}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <Button Grid.Column="2"
+                                                    Tag="{Binding}"
+                                                    Click="DeleteHistoryItem_Click"
+                                                    ToolTip="Remove from history"
+                                                    Focusable="False"
+                                                    FontFamily="{StaticResource IconFont}"
+                                                    FontSize="9"
+                                                    MinWidth="24"
+                                                    MinHeight="24"
+                                                    Width="24"
+                                                    Height="24"
+                                                    Padding="0"
+                                                    Margin="10,0,0,0"
+                                                    Content="&#xE711;"
+                                                    Style="{StaticResource MinimalIconButtonStyle}" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+
+                <!-- Section 9: Downloads -->
+                <Grid x:Name="DownloadsPanel" Grid.Row="1" Margin="28,20,28,28" Visibility="Collapsed">
+                    <Grid MaxWidth="760">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="DOWNLOADS"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource TextMutedBrush}" />
+                                <TextBlock x:Name="DownloadsStatusText"
+                                           Text="Active and finished downloads in this session"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           Margin="0,2,0,0" />
+                            </StackPanel>
+                            <Button Grid.Column="1"
+                                    x:Name="ClearCompletedDownloadsBtn"
+                                    Content="Clear Completed Downloads"
+                                    Style="{StaticResource PillButtonStyle}"
+                                    Height="32"
+                                    Padding="14,0"
+                                    VerticalAlignment="Center"
+                                    Click="ClearCompletedDownloads_Click" />
+                        </Grid>
+
+                        <TextBlock x:Name="DownloadsEmptyText"
+                                   Grid.Row="1"
+                                   Text="No downloads yet in this session."
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   Margin="0,12,0,0" />
+
+                        <ListBox x:Name="DownloadsListBox"
+                                 Grid.Row="1"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 ItemContainerStyle="{StaticResource CleanListBoxItemStyle}">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgCardBrush}"
+                                            BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                            BorderThickness="1" CornerRadius="10" Padding="16,14" Margin="0,0,0,8">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Margin="0,0,14,0">
+                                                <TextBlock Text="{Binding FileName}" FontSize="13" FontWeight="Medium"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding ProgressLabel}" FontSize="11.5"
+                                                           Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,6" />
+                                                <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                             Maximum="100" Height="5"
+                                                             Background="{DynamicResource BgElevatedBrush}"
+                                                             Foreground="{DynamicResource FocusRingBrush}" />
+                                            </StackPanel>
+                                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Button Content="Pause" Tag="{Binding}"
+                                                        Style="{StaticResource PillButtonStyle}" Height="32"
+                                                        Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}"
+                                                        Click="PauseDownload_Click" Margin="0,0,6,0" />
+                                                <Button Content="Resume" Tag="{Binding}"
+                                                        Style="{StaticResource PillButtonStyle}" Height="32"
+                                                        Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}"
+                                                        Click="ResumeDownload_Click" Margin="0,0,6,0" />
+                                                <Button Content="Cancel" Tag="{Binding}"
+                                                        Style="{StaticResource DangerPillButtonStyle}" Height="32"
+                                                        Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"
+                                                        Click="CancelDownload_Click" Margin="0,0,6,0" />
+                                                <Button Content="Open" Tag="{Binding FullPath}"
+                                                        Style="{StaticResource PrimaryPillButtonStyle}" Height="32"
+                                                        Visibility="{Binding IsCompleted, Converter={StaticResource BoolToVis}}"
+                                                        Click="OpenDownload_Click" Margin="0,0,6,0" />
+                                                <Button Content="Folder" Tag="{Binding FullPath}"
+                                                        Style="{StaticResource PillButtonStyle}" Height="32"
+                                                        Visibility="{Binding IsCompleted, Converter={StaticResource BoolToVis}}"
+                                                        Click="RevealDownload_Click" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Grid>
+                </Grid>
+
+                <!-- Section 10: Interactive Shortcuts Remapper -->
+                <Grid x:Name="ShortcutsPanel" Grid.Row="1" Margin="28,20,28,28" Visibility="Collapsed">
+                    <Grid MaxWidth="760">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <Grid Grid.Row="0" Margin="0,0,0,14">
+                            <TextBlock x:Name="ShortcutHintText"
+                                       Text="Click any shortcut badge to remap it. Press Esc to cancel."
+                                       FontSize="12.5" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            <Button Content="Reset All Defaults" Style="{StaticResource PillButtonStyle}" Height="34"
+                                    HorizontalAlignment="Right" Click="ResetShortcuts_Click" />
+                        </Grid>
+
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ShortcutsList">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Border Background="{DynamicResource BgCardBrush}"
+                                                BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                BorderThickness="1" CornerRadius="10" Padding="16,11" Margin="0,0,0,6">
+                                            <Grid>
+                                                <StackPanel VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Label}" FontSize="13" FontWeight="Medium"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                    <TextBlock Text="{Binding Category}" FontSize="11"
+                                                               Foreground="{DynamicResource TextMutedBrush}" Margin="0,1,0,0" />
+                                                </StackPanel>
+                                                <Button Content="{Binding GestureLabel}"
+                                                        Tag="{Binding ActionId}"
+                                                        FontFamily="{StaticResource MonoFont}"
+                                                        FontSize="12"
+                                                        Height="32"
+                                                        HorizontalAlignment="Right"
+                                                        Style="{StaticResource PillButtonStyle}"
+                                                        Click="RemapShortcut_Click" />
+                                            </Grid>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

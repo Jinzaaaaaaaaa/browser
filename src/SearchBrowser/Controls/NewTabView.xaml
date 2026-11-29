@@ -1,0 +1,277 @@
+<UserControl x:Class="SearchBrowser.Controls.NewTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:helpers="clr-namespace:SearchBrowser.Helpers"
+             Background="{DynamicResource BgCanvasBrush}"
+             FontFamily="{StaticResource UiFont}">
+    <Grid x:Name="RootContentGrid">
+        <!-- Centered Hero: Search Bar + Retro Clock & Greeting -->
+        <StackPanel x:Name="CenterHeroPanel"
+                    HorizontalAlignment="Center"
+                    VerticalAlignment="Center"
+                    Margin="0,0,0,32">
+            <StackPanel.RenderTransform>
+                <TranslateTransform x:Name="HeroTranslate" Y="0" />
+            </StackPanel.RenderTransform>
+
+            <!-- Hero Centered Search Box (Helium / Minimalist Pill above the time) -->
+            <Border x:Name="HeroSearchBorder"
+                    Width="580"
+                    Height="42"
+                    CornerRadius="10"
+                    Background="{DynamicResource BgElevatedBrush}"
+                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                    BorderThickness="1"
+                    Padding="12,0,8,0"
+                    Margin="0,0,0,28"
+                    HorizontalAlignment="Center"
+                    RenderTransformOrigin="0.5,0.5"
+                    MouseLeftButtonDown="HeroSearchBorder_MouseLeftButtonDown">
+                <Border.RenderTransform>
+                    <ScaleTransform ScaleX="1" ScaleY="1" />
+                </Border.RenderTransform>
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Setter Property="helpers:MotionSettings.AnimationsEnabled" Value="{DynamicResource AppAnimationsEnabled}" />
+                        <Setter Property="Background" Value="{DynamicResource BgElevatedBrush}" />
+                        <Setter Property="BorderBrush" Value="{DynamicResource BorderHairlineBrush}" />
+                        <Setter Property="BorderThickness" Value="1" />
+                        <Style.Triggers>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource FocusRingBrush}" />
+                                <Setter Property="BorderThickness" Value="2" />
+                                <Setter Property="Background" Value="{DynamicResource BgCardBrush}" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsKeyboardFocusWithin" Value="True" />
+                                    <Condition Property="helpers:MotionSettings.AnimationsEnabled" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <MultiTrigger.EnterActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1.02" Duration="0:0:0.3">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1.02" Duration="0:0:0.3">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.EnterActions>
+                                <MultiTrigger.ExitActions>
+                                    <BeginStoryboard>
+                                        <Storyboard>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleX)" To="1" Duration="0:0:0.3">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                            <DoubleAnimation Storyboard.TargetProperty="(UIElement.RenderTransform).(ScaleTransform.ScaleY)" To="1" Duration="0:0:0.3">
+                                                <DoubleAnimation.EasingFunction><CubicEase EasingMode="EaseOut" /></DoubleAnimation.EasingFunction>
+                                            </DoubleAnimation>
+                                        </Storyboard>
+                                    </BeginStoryboard>
+                                </MultiTrigger.ExitActions>
+                            </MultiTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+                <Grid VerticalAlignment="Center">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <!-- Search Magnifier Icon -->
+                    <TextBlock Grid.Column="0"
+                               Text="&#xE721;"
+                               FontFamily="{StaticResource IconFont}"
+                               FontSize="12.5"
+                               Foreground="{DynamicResource TextMutedBrush}"
+                               VerticalAlignment="Center"
+                               Margin="0,0,9,0" />
+
+                    <!-- Input Box + Ghost / Placeholder -->
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                        <!-- Ghost text for inline autocompletion -->
+                        <TextBlock x:Name="HeroGhostText"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False"
+                                   Visibility="Collapsed" />
+
+                        <!-- Placeholder -->
+                        <TextBlock x:Name="HeroPlaceholder"
+                                   Text="Search or type a URL"
+                                   FontSize="13"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   VerticalAlignment="Center"
+                                   IsHitTestVisible="False" />
+
+                        <!-- Main TextBox -->
+                        <TextBox x:Name="HeroSearchInput"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 CaretBrush="{DynamicResource FocusRingBrush}"
+                                 FontSize="13"
+                                 VerticalAlignment="Center"
+                                 VerticalContentAlignment="Center"
+                                 Padding="0"
+                                 TextChanged="HeroSearchInput_TextChanged"
+                                 PreviewKeyDown="HeroSearchInput_PreviewKeyDown"
+                                 GotKeyboardFocus="HeroSearchInput_GotKeyboardFocus"
+                                 LostKeyboardFocus="HeroSearchInput_LostKeyboardFocus" />
+                    </Grid>
+
+                    <!-- Clear 'X' button -->
+                    <Button x:Name="HeroClearBtn"
+                            Grid.Column="2"
+                            Style="{StaticResource MinimalIconButtonStyle}"
+                            Focusable="False"
+                            VerticalAlignment="Center"
+                            Click="HeroClearBtn_Click"
+                            ToolTip="Clear"
+                            Visibility="Collapsed"
+                            MinWidth="22"
+                            MinHeight="22"
+                            Padding="2"
+                            Margin="2,0,2,0">
+                        <TextBlock Text="&#xE711;"
+                                   FontFamily="{StaticResource IconFont}"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                    </Button>
+                </Grid>
+            </Border>
+
+            <!-- Floating Suggestions Dropdown -->
+            <Popup x:Name="HeroSuggestionsPopup"
+                   PlacementTarget="{Binding ElementName=HeroSearchBorder}"
+                   Placement="Bottom"
+                   StaysOpen="False"
+                   AllowsTransparency="True"
+                   PopupAnimation="Fade"
+                   IsOpen="False">
+                <Border Background="{DynamicResource BgElevatedBrush}"
+                        BorderBrush="{DynamicResource BorderStrongBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Width="{Binding ActualWidth, ElementName=HeroSearchBorder}"
+                        MaxHeight="360"
+                        Margin="0,4,0,0">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="20" ShadowDepth="6" Opacity="0.32" />
+                    </Border.Effect>
+                    <ListBox x:Name="HeroSuggestionsList"
+                             Focusable="False"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             ScrollViewer.VerticalScrollBarVisibility="Auto"
+                             MaxHeight="360"
+                             Padding="4,3"
+                             ItemContainerStyle="{StaticResource HeliumSuggestionListBoxItemStyle}"
+                             SelectionChanged="HeroSuggestionsList_SelectionChanged"
+                             PreviewMouseLeftButtonUp="HeroSuggestionsList_Click">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="6,3" VerticalAlignment="Center">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="22" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0"
+                                               Text="{Binding Icon}"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="11.5"
+                                               Foreground="{Binding IconBrush}"
+                                               VerticalAlignment="Center"
+                                               HorizontalAlignment="Center" />
+                                    <TextBlock Grid.Column="1"
+                                               VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis">
+                                        <Run Text="{Binding DisplayTitle, Mode=OneWay}"
+                                             FontWeight="Medium"
+                                             FontSize="12"
+                                             Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <Run Text="{Binding DisplaySeparator, Mode=OneWay}"
+                                             FontSize="11.5"
+                                             Foreground="{DynamicResource TextMutedBrush}" />
+                                        <Run Text="{Binding DisplaySubtitle, Mode=OneWay}"
+                                             FontSize="11.5"
+                                             Foreground="{DynamicResource TextMutedBrush}" />
+                                    </TextBlock>
+                                    <Button Grid.Column="2"
+                                            Tag="{Binding}"
+                                            Click="RemoveHeroSuggestion_Click"
+                                            ToolTip="Remove from history (Shift+Delete)"
+                                            Margin="8,0,0,0">
+                                        <Button.Style>
+                                            <Style TargetType="Button" BasedOn="{StaticResource MinimalIconButtonStyle}">
+                                                <Setter Property="Focusable" Value="False" />
+                                                <Setter Property="FontFamily" Value="{StaticResource IconFont}" />
+                                                <Setter Property="FontSize" Value="8.5" />
+                                                <Setter Property="MinWidth" Value="20" />
+                                                <Setter Property="MinHeight" Value="20" />
+                                                <Setter Property="Width" Value="20" />
+                                                <Setter Property="Height" Value="20" />
+                                                <Setter Property="Padding" Value="0" />
+                                                <Setter Property="Content" Value="&#xE711;" />
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Setter Property="Opacity" Value="0" />
+                                                <Setter Property="IsHitTestVisible" Value="False" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding CanRemove}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding CanRemove}" Value="True" />
+                                                            <Condition Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Opacity" Value="1" />
+                                                        <Setter Property="IsHitTestVisible" Value="True" />
+                                                    </MultiDataTrigger>
+                                                    <MultiDataTrigger>
+                                                        <MultiDataTrigger.Conditions>
+                                                            <Condition Binding="{Binding CanRemove}" Value="True" />
+                                                            <Condition Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True" />
+                                                        </MultiDataTrigger.Conditions>
+                                                        <Setter Property="Opacity" Value="1" />
+                                                        <Setter Property="IsHitTestVisible" Value="True" />
+                                                    </MultiDataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Border>
+            </Popup>
+
+            <!-- Retro Monospace Clock -->
+            <TextBlock x:Name="ClockText"
+                       Text="8:00 am"
+                       FontSize="72"
+                       FontWeight="Light"
+                       FontFamily="{StaticResource MonoFont}"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       HorizontalAlignment="Center" />
+
+            <!-- Greeting -->
+            <TextBlock x:Name="GreetingText"
+                       Text="Good morning"
+                       FontSize="17"
+                       FontWeight="Normal"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       Opacity="0.88"
+                       Margin="0,10,0,0"
+                       HorizontalAlignment="Center" />
+        </StackPanel>
+    </Grid>
+</UserControl>
