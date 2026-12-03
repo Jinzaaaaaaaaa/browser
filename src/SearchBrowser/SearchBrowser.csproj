@@ -9,7 +9,7 @@
     <AssemblyName>SearchBrowser</AssemblyName>
     <RootNamespace>SearchBrowser</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.5</Version>
+    <Version>1.4.6</Version>
     <Product>Xer</Product>
     <Authors>Xer Contributors</Authors>
   </PropertyGroup>
