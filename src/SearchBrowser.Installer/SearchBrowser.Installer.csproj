@@ -9,9 +9,9 @@
     <AssemblyName>SearchBrowserSetup</AssemblyName>
     <RootNamespace>SearchBrowser.Installer</RootNamespace>
     <ApplicationIcon>..\SearchBrowser\Assets\app.ico</ApplicationIcon>
-    <Version>1.4.3</Version>
-    <Product>Search Browser Setup</Product>
-    <Authors>Search Browser Contributors</Authors>
+    <Version>1.4.4</Version>
+    <Product>Xer Setup</Product>
+    <Authors>Xer Contributors</Authors>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <Resource Include="..\SearchBrowser\Assets\app.ico" Link="Assets\app.ico" />
+    <Resource Include="..\SearchBrowser\Assets\logo.png" Link="Assets\logo.png" />
   </ItemGroup>
 
 </Project>

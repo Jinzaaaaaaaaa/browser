@@ -35,6 +35,8 @@ public partial class App : Application
     public FaviconService Favicons { get; private set; } = null!;
     public PasswordVaultService Vault { get; private set; } = null!;
     public SiteDiagnosticsService SiteDiagnostics { get; private set; } = null!;
+    public AdaptiveShieldService AdaptiveShield { get; } = new();
+    public FingerprintProtectionService FingerprintProtection { get; } = new();
 
     public AppSettings Settings { get; private set; } = null!;
     public SessionState Session { get; private set; } = null!;
@@ -50,6 +52,7 @@ public partial class App : Application
     public event EventHandler? UpdateBannerDismissalChanged;
 
     public bool IsDarkTheme => !string.Equals(Settings?.Theme, "Light", StringComparison.OrdinalIgnoreCase);
+    public Task FilterListsReady { get; private set; } = Task.CompletedTask;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -105,7 +108,7 @@ public partial class App : Application
                     Url = "search://newtab",
                     Title = "New Tab",
                     DisplayHost = "New Tab",
-                    Monogram = "S"
+                    Monogram = "X"
                 };
                 space.Tabs.Add(tab);
                 space.ActiveTabId = tab.Id;
@@ -129,7 +132,8 @@ public partial class App : Application
         ApplyTheme(Settings.Theme, persist: false);
         MotionSettings.Sync(Settings.EnableAnimations);
 
-        _ = InitializeFilterListsAsync();
+        FilterListsReady = InitializeFilterListsAsync();
+        _ = UpdateStaleFilterListsAfterStartupAsync();
         StartPipeServer();
 
         var mainWindow = new MainWindow(this, isPrivate: false, initialSpace: null, initialUrl: launchUrl);
@@ -174,14 +178,24 @@ public partial class App : Application
         try
         {
             await FilterLists.LoadCachedListsAsync(Settings);
-            if (FilterLists.NeedsAutoUpdate(Settings))
-            {
-                await FilterLists.UpdateStaleSubscriptionsAsync(Settings);
-            }
         }
         catch (Exception ex)
         {
             Storage.LogError("InitializeFilterListsAsync", ex);
+        }
+    }
+
+    private async Task UpdateStaleFilterListsAfterStartupAsync()
+    {
+        await FilterListsReady;
+        try
+        {
+            if (FilterLists.NeedsAutoUpdate(Settings))
+                await FilterLists.UpdateStaleSubscriptionsAsync(Settings);
+        }
+        catch (Exception ex)
+        {
+            Storage.LogError("UpdateStaleFilterListsAfterStartupAsync", ex);
         }
     }
 
@@ -191,6 +205,7 @@ public partial class App : Application
         Storage?.MarkCleanShutdown();
         _pipeCts?.Cancel();
         _pipeCts?.Dispose();
+        FingerprintProtection.Dispose();
         base.OnExit(e);
     }
 

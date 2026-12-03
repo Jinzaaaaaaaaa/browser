@@ -74,7 +74,7 @@ public static class NavigationErrorFormatter
             return new NavigationErrorInfo(
                 Eyebrow: "HTTPS-ONLY MODE",
                 Title: "Secure connection unavailable",
-                Description: $"Search Browser couldn't establish an encrypted HTTPS connection to {host}.",
+                Description: $"Xer couldn't establish an encrypted HTTPS connection to {host}.",
                 ErrorCode: errorCode,
                 IconGlyph: "\uE72E",
                 IsWarningAccent: true,
@@ -235,7 +235,7 @@ public static class NavigationErrorFormatter
             _ => new NavigationErrorInfo(
                 Eyebrow: "PAGE LOAD ERROR",
                 Title: "Can't reach this page",
-                Description: $"Search Browser couldn't load {host}.",
+                Description: $"Xer couldn't load {host}.",
                 ErrorCode: errorCode,
                 IconGlyph: "\uE7BA",
                 IsWarningAccent: false,

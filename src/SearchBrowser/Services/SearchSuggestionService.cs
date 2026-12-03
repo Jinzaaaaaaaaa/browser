@@ -250,6 +250,34 @@ public static class SearchSuggestionService
         return url;
     }
 
+    /// <summary>
+    /// Normalizes equivalent URLs (trailing slashes and tracking parameters) for omnibox deduplication.
+    /// </summary>
+    public static string CanonicalizeUrlForDeduplication(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+            return string.Empty;
+
+        var trimmed = url.Trim();
+        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ||
+            (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+             !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)))
+        {
+            return trimmed;
+        }
+
+        var scheme = uri.Scheme.ToLowerInvariant();
+        var authority = uri.IsDefaultPort
+            ? uri.Host.ToLowerInvariant()
+            : $"{uri.Host.ToLowerInvariant()}:{uri.Port}";
+        var path = uri.AbsolutePath.TrimEnd('/');
+        var query = uri.Query.Length > 1
+            ? UrlPrivacyService.StripTrackingQuerySegments(uri.Query, out _)
+            : string.Empty;
+
+        return $"{scheme}://{authority}{path}{query}{uri.Fragment}";
+    }
+
     public static string CleanSuggestionTitle(string? title)
     {
         if (string.IsNullOrWhiteSpace(title))

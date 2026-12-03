@@ -207,7 +207,7 @@ public static partial class SearchEngineService
             }
         }
 
-        return "S";
+        return "X";
     }
 
     public static string GetDisplayName(string? engineName)

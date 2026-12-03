@@ -83,13 +83,19 @@ public static class WebViewPrivacyPolicyService
     public static void ApplyPrivacyHeaders(
         CoreWebView2WebResourceRequest request,
         AppSettings settings,
-        string? currentDocumentUrl)
+        string? currentDocumentUrl,
+        Uri? parsedRequestUri = null,
+        bool preserveReferer = false)
     {
-        if (!Uri.TryCreate(request.Uri, UriKind.Absolute, out var requestUri) ||
-            (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps))
-        {
+        if (!settings.SendGlobalPrivacyControl && !settings.SendDoNotTrack && (!settings.StripCrossSiteReferer || preserveReferer))
             return;
-        }
+
+        var requestUri = parsedRequestUri;
+        if (requestUri == null && !Uri.TryCreate(request.Uri, UriKind.Absolute, out requestUri))
+            return;
+
+        if (requestUri.Scheme != Uri.UriSchemeHttp && requestUri.Scheme != Uri.UriSchemeHttps)
+            return;
 
         if (settings.SendGlobalPrivacyControl)
             request.Headers.SetHeader("Sec-GPC", "1");
@@ -97,13 +103,13 @@ public static class WebViewPrivacyPolicyService
         if (settings.SendDoNotTrack)
             request.Headers.SetHeader("DNT", "1");
 
-        if (settings.StripCrossSiteReferer && request.Headers.Contains("Referer"))
+        if (!preserveReferer && settings.StripCrossSiteReferer && request.Headers.Contains("Referer"))
         {
             var referer = request.Headers.GetHeader("Referer");
             var pageHost = Uri.TryCreate(currentDocumentUrl, UriKind.Absolute, out var pageUri)
                 ? pageUri.Host
                 : null;
-            var originReferer = PrivacyHeaderService.TrimCrossSiteRefererToOrigin(request.Uri, referer, pageHost);
+            var originReferer = PrivacyHeaderService.TrimCrossSiteRefererToOrigin(requestUri, referer, pageHost);
             if (!string.IsNullOrEmpty(originReferer))
                 request.Headers.SetHeader("Referer", originReferer);
         }
@@ -154,17 +160,67 @@ public static class WebViewPrivacyPolicyService
         AppSettings settings,
         string? pageHost,
         out string blockSource,
+        bool? isMainDocumentOverride = null) =>
+        ApplyFilterRequest(
+            core,
+            e,
+            adBlock,
+            settings,
+            pageHost,
+            out blockSource,
+            out _,
+            out _,
+            out _,
+            isMainDocumentOverride);
+
+    internal static bool ApplyFilterRequest(
+        CoreWebView2 core,
+        CoreWebView2WebResourceRequestedEventArgs e,
+        AdBlockService adBlock,
+        AppSettings settings,
+        string? pageHost,
+        out string blockSource,
+        out FilterBlockKind blockKind,
+        out EffectiveShieldPolicy policy,
+        bool? isMainDocumentOverride = null) =>
+        ApplyFilterRequest(
+            core,
+            e,
+            adBlock,
+            settings,
+            pageHost,
+            out blockSource,
+            out blockKind,
+            out policy,
+            out _,
+            isMainDocumentOverride);
+
+    internal static bool ApplyFilterRequest(
+        CoreWebView2 core,
+        CoreWebView2WebResourceRequestedEventArgs e,
+        AdBlockService adBlock,
+        AppSettings settings,
+        string? pageHost,
+        out string blockSource,
+        out FilterBlockKind blockKind,
+        out EffectiveShieldPolicy policy,
+        out string decisionReason,
         bool? isMainDocumentOverride = null)
     {
         blockSource = string.Empty;
-        bool isMainDocument = isMainDocumentOverride ?? IsMainFrameDocument(e, core.Source);
-        var resourceType = MapRequestedResourceContext(e);
-        if (AdBlockService.IsAllowlisted(pageHost, settings.AdBlockAllowlist))
+        blockKind = FilterBlockKind.None;
+        policy = ShieldPolicyResolver.ResolveForPage(settings, pageHost);
+        decisionReason = "invalid-uri";
+        if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var parsedRequestUri))
             return false;
+
+        bool isMainDocument = isMainDocumentOverride ?? IsMainFrameDocument(e, core.Source);
+        var resourceType = MapRequestedResourceContext(e, isMainDocument);
 
         string? effectivePageHost = pageHost;
         string? effectiveSourceUrl = isMainDocument ? e.Request.Uri : core.Source;
-        if (!isMainDocument &&
+        if (string.IsNullOrWhiteSpace(effectivePageHost) &&
+            !isMainDocument &&
             resourceType != FilterResourceType.Subdocument &&
             e.Request.Headers.Contains("Referer") &&
             Uri.TryCreate(e.Request.Headers.GetHeader("Referer"), UriKind.Absolute, out var refUri) &&
@@ -174,22 +230,38 @@ public static class WebViewPrivacyPolicyService
             effectiveSourceUrl = refUri.GetLeftPart(UriPartial.Authority) + "/";
         }
 
-        bool blockPing = e.ResourceContext == CoreWebView2WebResourceContext.Ping &&
-                         settings.TrackerBlockEnabled;
-        NativeNetworkMatch? nativeMatch = null;
-        bool blocked = blockPing || adBlock.ShouldBlock(
-            e.Request.Uri,
-            effectivePageHost,
-            isMainDocument,
-            settings,
-            resourceType,
-            effectiveSourceUrl,
-            e.Request.Method,
-            out blockSource,
-            out nativeMatch);
+        policy = ShieldPolicyResolver.Resolve(settings, effectivePageHost, parsedRequestUri, resourceType, isMainDocument);
 
+        bool blockPing = e.ResourceContext == CoreWebView2WebResourceContext.Ping &&
+                         policy.EnableTrackerBlocking &&
+                         !policy.AllowEssentialCompatibilityResource &&
+                         !AdBlockService.IsAllowlisted(effectivePageHost, settings.AdBlockAllowlist);
+        NativeNetworkMatch? nativeMatch = null;
+        bool blocked;
         if (blockPing)
+        {
             blockSource = "tracker-ping";
+            blockKind = FilterBlockKind.Tracker;
+            decisionReason = "tracker-ping";
+            blocked = true;
+        }
+        else
+        {
+            blocked = adBlock.ShouldBlock(
+                e.Request.Uri,
+                effectivePageHost,
+                isMainDocument,
+                settings,
+                resourceType,
+                effectiveSourceUrl,
+                e.Request.Method,
+                out blockSource,
+                out nativeMatch,
+                out blockKind,
+                out decisionReason,
+                parsedRequestUri,
+                policy);
+        }
 
         if (blocked)
         {
@@ -205,9 +277,16 @@ public static class WebViewPrivacyPolicyService
             IsSafeHttpUrl(nativeMatch.RewrittenUrl))
         {
             e.Request.Uri = nativeMatch.RewrittenUrl;
+            Uri.TryCreate(nativeMatch.RewrittenUrl, UriKind.Absolute, out parsedRequestUri);
+            decisionReason = "filter-list-rewrite";
         }
 
-        ApplyPrivacyHeaders(e.Request, settings, core.Source);
+        ApplyPrivacyHeaders(
+            e.Request,
+            settings,
+            isMainDocument ? e.Request.Uri : core.Source,
+            parsedRequestUri,
+            preserveReferer: policy.PreserveReferer);
         return false;
     }
 
@@ -218,9 +297,8 @@ public static class WebViewPrivacyPolicyService
         FilterListService filterLists,
         AppSettings settings)
     {
-        if (!settings.AdBlockEnabled || !IsSafeHttpUrl(core.Source) ||
-            !Uri.TryCreate(core.Source, UriKind.Absolute, out var currentUri) ||
-            AdBlockService.IsAllowlisted(currentUri.Host, settings.AdBlockAllowlist))
+        if (!IsSafeHttpUrl(core.Source) ||
+            !ShieldPolicyResolver.ResolveForPage(settings, core.Source).EnableGenericCosmeticObserver)
         {
             return;
         }
@@ -316,9 +394,6 @@ public static class WebViewPrivacyPolicyService
 
         core.Settings.IsPasswordAutosaveEnabled = !isPrivate && settings.PasswordAutosaveEnabled;
         core.Settings.IsGeneralAutofillEnabled = !isPrivate && settings.GeneralAutofillEnabled;
-        core.Settings.IsBuiltInErrorPageEnabled = false;
-        core.Settings.AreDefaultScriptDialogsEnabled = false;
-        core.Settings.IsStatusBarEnabled = false;
         core.Profile.PreferredColorScheme = isDarkTheme
             ? CoreWebView2PreferredColorScheme.Dark
             : CoreWebView2PreferredColorScheme.Light;
@@ -342,64 +417,6 @@ public static class WebViewPrivacyPolicyService
                 const selector = 'input, textarea, [contenteditable], [spellcheck], [role="textbox"]';
                 window.__searchSpellChecking = {{flag}};
 
-                if (!window.__searchSpellCheckProtoInstalled) {
-                    window.__searchSpellCheckProtoInstalled = true;
-                    const origDesc = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'spellcheck');
-                    const origSetAttr = Element.prototype.setAttribute;
-                    window.__searchOrigSpellDesc = origDesc;
-                    window.__searchOrigSetAttr = origSetAttr;
-
-                    if (origDesc && origDesc.configurable && typeof origDesc.get === 'function' && typeof origDesc.set === 'function') {
-                        Object.defineProperty(HTMLElement.prototype, 'spellcheck', {
-                            configurable: true,
-                            enumerable: origDesc.enumerable,
-                            get() {
-                                if (window.__searchSpellChecking === false) return false;
-                                return origDesc.get.call(this);
-                            },
-                            set(val) {
-                                if (window.__searchSpellChecking === false) {
-                                    try {
-                                        origDesc.set.call(this, false);
-                                        if (this.getAttribute('spellcheck') !== 'false') {
-                                            origSetAttr.call(this, 'spellcheck', 'false');
-                                        }
-                                    } catch {}
-                                    return;
-                                }
-                                origDesc.set.call(this, val);
-                            }
-                        });
-                    }
-
-                    Element.prototype.setAttribute = function(name, value) {
-                        if (window.__searchSpellChecking === false && typeof name === 'string') {
-                            if (name.length === 10 && name.toLowerCase() === 'spellcheck') {
-                                return origSetAttr.call(this, name, 'false');
-                            }
-                            if (name.length === 15 && name.toLowerCase() === 'contenteditable') {
-                                const res = origSetAttr.call(this, name, value);
-                                if (String(value).toLowerCase() !== 'false') {
-                                    try { origSetAttr.call(this, 'spellcheck', 'false'); } catch {}
-                                }
-                                return res;
-                            }
-                        }
-                        return origSetAttr.call(this, name, value);
-                    };
-                }
-
-                const origDesc = window.__searchOrigSpellDesc;
-                const origSetAttr = window.__searchOrigSetAttr;
-                const setNativeAttr = (el, k, v) => {
-                    if (origSetAttr) origSetAttr.call(el, k, v);
-                    else el.setAttribute(k, v);
-                };
-                const setNativeProp = (el, v) => {
-                    if (origDesc && typeof origDesc.set === 'function') origDesc.set.call(el, v);
-                    else el.spellcheck = v;
-                };
-
                 const isEditableTarget = (el) => {
                     if (!el || el.nodeType !== 1) return false;
                     const tag = el.tagName;
@@ -413,12 +430,12 @@ public static class WebViewPrivacyPolicyService
                     if (!el || el.nodeType !== 1) return;
                     try {
                         if (!on) {
-                            if (el instanceof HTMLElement) setNativeProp(el, false);
-                            if (el.getAttribute('spellcheck') !== 'false') setNativeAttr(el, 'spellcheck', 'false');
+                            if (el instanceof HTMLElement && el.spellcheck) el.spellcheck = false;
+                            if (el.getAttribute('spellcheck') !== 'false') el.setAttribute('spellcheck', 'false');
                         } else {
                             if (el.getAttribute('spellcheck') === 'false') el.removeAttribute('spellcheck');
                             if (el instanceof HTMLElement && !el.hasAttribute('spellcheck')) {
-                                setNativeProp(el, true);
+                                el.spellcheck = true;
                             }
                         }
                     } catch {}
@@ -437,11 +454,11 @@ public static class WebViewPrivacyPolicyService
                     const root = document.documentElement;
                     if (root) {
                         if (!on) {
-                            setNativeProp(root, false);
-                            if (root.getAttribute('spellcheck') !== 'false') setNativeAttr(root, 'spellcheck', 'false');
+                            if (root.spellcheck) root.spellcheck = false;
+                            if (root.getAttribute('spellcheck') !== 'false') root.setAttribute('spellcheck', 'false');
                         } else {
                             if (root.getAttribute('spellcheck') === 'false') root.removeAttribute('spellcheck');
-                            setNativeProp(root, true);
+                            root.spellcheck = true;
                         }
                     }
                     try {
@@ -613,6 +630,7 @@ public static class WebViewPrivacyPolicyService
         private bool _hasPendingTopLevelNavigation;
         private string? _currentDocumentHost;
         private string? _initialCosmeticUrl;
+        private string? _initialCosmeticScriptId;
         private CspRuleInterceptor? _cspRuleInterceptor;
 
         internal AuxiliaryWebViewSession(
@@ -654,7 +672,15 @@ public static class WebViewPrivacyPolicyService
                 e.Handled = true;
             };
 
-            _core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            _core.ScreenCaptureStarting += (_, e) =>
+            {
+                e.Cancel = true;
+            };
+
+            _core.AddWebResourceRequestedFilter(
+                "*",
+                CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.Document);
             _core.WebResourceRequested += (_, e) =>
             {
                 bool isMainDocument = IsMainFrameDocument(
@@ -725,8 +751,12 @@ public static class WebViewPrivacyPolicyService
                     _core.Navigate(e.Uri);
             };
 
-            _cspRuleInterceptor = await CspRuleInterceptor.TryEnableAsync(
-                _core, _app.FilterLists, () => _app.Settings, _app.Storage.LogError);
+            if ((_app.Settings.AdBlockEnabled || _app.Settings.TrackerBlockEnabled) &&
+                _app.FilterLists.IsNativeEngineAvailable)
+            {
+                _cspRuleInterceptor = await CspRuleInterceptor.TryEnableAsync(
+                    _core, _app.FilterLists, () => _app.Settings, _app.Storage.LogError);
+            }
         }
 
         public async Task NavigateInitialAsync(string cleanedUrl)
@@ -742,8 +772,8 @@ public static class WebViewPrivacyPolicyService
 
         private async Task AddNativeCosmeticsBeforeNavigateAsync(string url)
         {
-            if (!_app.Settings.AdBlockEnabled || !Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
-                AdBlockService.IsAllowlisted(uri.Host, _app.Settings.AdBlockAllowlist))
+            var policy = ShieldPolicyResolver.ResolveForPage(_app.Settings, url);
+            if (!policy.EnableCosmeticHiding || !Uri.TryCreate(url, UriKind.Absolute, out _))
             {
                 return;
             }
@@ -756,8 +786,14 @@ public static class WebViewPrivacyPolicyService
                                           string.IsNullOrWhiteSpace(resources.InjectedScript)))
                     return;
 
-                await _core.AddScriptToExecuteOnDocumentCreatedAsync(
-                    AdBlockPageScriptService.BuildDocumentStartRulesScript(url, resources));
+                if (!string.IsNullOrEmpty(_initialCosmeticScriptId))
+                {
+                    try { _core.RemoveScriptToExecuteOnDocumentCreated(_initialCosmeticScriptId); } catch { }
+                    _initialCosmeticScriptId = null;
+                }
+
+                _initialCosmeticScriptId = await _core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    AdBlockPageScriptService.BuildDocumentStartRulesScript(url, resources, policy.EnableDestructiveDomRemoval));
                 _initialCosmeticUrl = url;
             }
             catch (Exception ex)
@@ -771,20 +807,24 @@ public static class WebViewPrivacyPolicyService
             if (_isClosed())
                 return;
 
-            bool hideAds = _app.Settings.AdBlockEnabled &&
-                           IsSafeHttpUrl(_core.Source) &&
-                           Uri.TryCreate(_core.Source, UriKind.Absolute, out var uri) &&
-                           !AdBlockService.IsAllowlisted(uri.Host, _app.Settings.AdBlockAllowlist);
+            var policy = IsSafeHttpUrl(_core.Source)
+                ? ShieldPolicyResolver.ResolveForPage(_app.Settings, _core.Source)
+                : null;
+            bool hideAds = policy?.EnableCosmeticHiding == true;
             try
             {
                 if (hideAds && !string.Equals(_core.Source, _initialCosmeticUrl, StringComparison.OrdinalIgnoreCase))
                 {
                     var resources = _app.FilterLists.GetCosmeticResources(_core.Source);
                     if (resources != null)
-                        await _core.ExecuteScriptAsync(AdBlockPageScriptService.BuildDocumentStartRulesScript(_core.Source, resources));
+                    {
+                        await _core.ExecuteScriptAsync(
+                            AdBlockPageScriptService.BuildDocumentStartRulesScript(_core.Source, resources, policy!.EnableDestructiveDomRemoval));
+                    }
                 }
 
-                _core.PostWebMessageAsJson(AdBlockPageScriptService.BuildGenericCosmeticModeMessage(hideAds));
+                _core.PostWebMessageAsJson(AdBlockPageScriptService.BuildGenericCosmeticModeMessage(
+                    policy?.EnableGenericCosmeticObserver == true));
             }
             catch (Exception ex)
             {
@@ -794,6 +834,11 @@ public static class WebViewPrivacyPolicyService
 
         public void Dispose()
         {
+            if (!string.IsNullOrEmpty(_initialCosmeticScriptId))
+            {
+                try { _core.RemoveScriptToExecuteOnDocumentCreated(_initialCosmeticScriptId); } catch { }
+                _initialCosmeticScriptId = null;
+            }
             _cspRuleInterceptor?.Dispose();
             _cspRuleInterceptor = null;
         }
@@ -811,19 +856,21 @@ public static class WebViewPrivacyPolicyService
         if (e.Request.Headers.Contains("Sec-Fetch-Dest"))
             return string.Equals(e.Request.Headers.GetHeader("Sec-Fetch-Dest"), "document", StringComparison.OrdinalIgnoreCase);
 
-        return hasPendingTopLevelNavigation ||
-               (!string.IsNullOrEmpty(pendingDocumentUrl) &&
-                string.Equals(e.Request.Uri, pendingDocumentUrl, StringComparison.OrdinalIgnoreCase)) ||
-               string.Equals(e.Request.Uri, currentUrl, StringComparison.OrdinalIgnoreCase);
+        if (hasPendingTopLevelNavigation)
+        {
+            return !string.IsNullOrEmpty(pendingDocumentUrl) &&
+                   string.Equals(e.Request.Uri, pendingDocumentUrl, StringComparison.OrdinalIgnoreCase);
+        }
+
+        return string.Equals(e.Request.Uri, currentUrl, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static FilterResourceType MapRequestedResourceContext(CoreWebView2WebResourceRequestedEventArgs e)
+    internal static FilterResourceType MapRequestedResourceContext(
+        CoreWebView2WebResourceRequestedEventArgs e,
+        bool isMainDocument)
     {
-        if (e.ResourceContext == CoreWebView2WebResourceContext.Document && e.Request.Headers.Contains("Sec-Fetch-Dest") &&
-            string.Equals(e.Request.Headers.GetHeader("Sec-Fetch-Dest"), "iframe", StringComparison.OrdinalIgnoreCase))
-        {
+        if (e.ResourceContext == CoreWebView2WebResourceContext.Document && !isMainDocument)
             return FilterResourceType.Subdocument;
-        }
 
         return MapResourceContext(e.ResourceContext);
     }

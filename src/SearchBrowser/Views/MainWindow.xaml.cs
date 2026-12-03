@@ -59,9 +59,11 @@ public partial class MainWindow : Window
     private bool _isZoomPopupHovered;
     private (string Host, string Username, string Password)? _pendingPasswordPrompt;
     private CancellationTokenSource? _omniboxSuggestCts;
+    private long _omniboxQueryGeneration;
     private bool _isUpdatingOmniboxFromTab;
     private bool _isAutofilling;
     private bool _suppressAutofill;
+    private bool _suppressSelectAllOnFocus;
 
     public bool IsPrivateWindow => _isPrivate;
 
@@ -243,6 +245,8 @@ public partial class MainWindow : Window
             DragGhostPopup.IsOpen = false;
         if (DownloadsPopup.IsOpen)
             DownloadsPopup.IsOpen = false;
+        if (ShieldPopup.IsOpen)
+            ShieldPopup.IsOpen = false;
         if (SiteSecurityPopup.IsOpen)
             SiteSecurityPopup.IsOpen = false;
         if (ZoomPopup.IsOpen)
@@ -1296,6 +1300,8 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    private bool _updatingShieldPopup;
+
     private void ShieldBtn_Click(object sender, RoutedEventArgs e)
     {
         AnimationHelper.PopElement(ShieldBtn, 1.15, 0, 200);
@@ -1305,22 +1311,201 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (ShieldPopup.IsOpen)
+        {
+            ShieldPopup.IsOpen = false;
+            return;
+        }
+
+        CloseTransientStageOverlays();
+        SyncShieldPopup();
+        ShieldPopup.IsOpen = true;
+        if (ShieldPopup.Child is UIElement card)
+            AnimationHelper.AnimateEntrance(card, fromY: -5, fromScale: 0.98, ms: 145);
+    }
+
+    private void SyncShieldPopup()
+    {
+        if (_activeTab == null)
+            return;
+
+        _updatingShieldPopup = true;
+        try
+        {
+            var host = AdBlockService.NormalizeHost(_activeTab.DisplayHost);
+            var mode = SiteShieldModeStore.GetMode(_app.Settings, host);
+            _activeTab.ActiveShieldMode = mode;
+
+            ShieldPopupHostText.Text = string.IsNullOrWhiteSpace(host) ? "Current site" : host;
+            ShieldPopupAdsText.Text = _activeTab.AdsBlockedCount.ToString();
+            ShieldPopupTrackersText.Text = _activeTab.TrackersBlockedCount.ToString();
+
+            bool active = mode != SiteShieldMode.Off && (_app.Settings.AdBlockEnabled || _app.Settings.TrackerBlockEnabled);
+            ShieldPopupStatusText.Text = active ? mode.ToString() : "Off";
+            ShieldPopupStatusText.SetResourceReference(
+                System.Windows.Controls.TextBlock.ForegroundProperty,
+                active ? "BadgeGreenBrush" : "TextMutedBrush");
+
+            UpdateShieldModeButtonStyle(ShieldModeAggressiveBtn, mode == SiteShieldMode.Aggressive);
+            UpdateShieldModeButtonStyle(ShieldModeStandardBtn, mode == SiteShieldMode.Standard);
+            UpdateShieldModeButtonStyle(ShieldModeCompatibleBtn, mode == SiteShieldMode.Compatible);
+            UpdateShieldModeButtonStyle(ShieldModeOffBtn, mode == SiteShieldMode.Off);
+
+            ShieldPopupCookieBannerCheck.IsEnabled = mode is SiteShieldMode.Aggressive or SiteShieldMode.Standard;
+            ShieldPopupCookieBannerCheck.IsChecked = SiteShieldModeStore.ShouldHideCookieBanners(_app.Settings, host, mode);
+
+            var fingerprintMode = FingerprintProtectionModeStore.GetMode(_app.Settings, host);
+            var fingerprintOverride = FingerprintProtectionModeStore.GetOverride(_app.Settings, host);
+            FingerprintProtectionSiteCombo.SelectedValue = fingerprintOverride?.ToString() ?? "Default";
+            ShieldPopupFingerprintStatus.Text = $"Current mode: {fingerprintMode}";
+
+            if (_activeTab.SuggestedRecoveryMode.HasValue && !string.IsNullOrWhiteSpace(_activeTab.BreakageSummary))
+            {
+                ShieldPopupRecoveryText.Text = _activeTab.BreakageSummary;
+                ShieldPopupRecoveryBorder.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                ShieldPopupRecoveryBorder.Visibility = Visibility.Collapsed;
+            }
+        }
+        finally
+        {
+            _updatingShieldPopup = false;
+        }
+    }
+
+    private void UpdateShieldModeButtonStyle(System.Windows.Controls.Button btn, bool selected)
+    {
+        btn.SetResourceReference(
+            BorderBrushProperty,
+            selected ? "FocusRingBrush" : "BorderHairlineBrush");
+        btn.BorderThickness = new Thickness(selected ? 1.5 : 1);
+    }
+
+    private void ApplyPerSiteShieldMode(SiteShieldMode mode, bool reloadAfterChange = true)
+    {
+        if (_activeTab == null || _activeTab.IsNewTabPage)
+            return;
+
         var host = AdBlockService.NormalizeHost(_activeTab.DisplayHost);
-        if (string.IsNullOrWhiteSpace(host)) return;
+        if (string.IsNullOrWhiteSpace(host))
+            return;
 
-        if (AdBlockService.IsAllowlisted(host, _app.Settings.AdBlockAllowlist))
+        SiteShieldModeStore.SetMode(_app.Settings, host, mode);
+        _activeTab.ActiveShieldMode = mode;
+        _activeTab.SuggestedRecoveryMode = null;
+        _activeTab.BreakageSummary = null;
+        _app.Storage.SaveSettings(_app.Settings);
+
+        ActivePane()?.RefreshCosmeticAdBlock();
+        if (reloadAfterChange &&
+            !AdaptiveShieldService.IsStateSensitiveSession(_activeTab, _activeTab.Url, host, _app.Downloads.Any(d => d.State == DownloadState.InProgress)))
         {
-            _app.Settings.AdBlockAllowlist.RemoveAll(d => string.Equals(d, host, StringComparison.OrdinalIgnoreCase));
+            ActivePane()?.Reload();
         }
-        else
+        else if (reloadAfterChange)
         {
-            _app.Settings.AdBlockAllowlist.Add(host);
+            // Confirming reload on state-sensitive pages avoids losing payment/form/call state unexpectedly.
+            var reloadConfirm = SearchDialogWindow.Confirm(
+                this,
+                "Reload to apply Shield change?",
+                "This page may have an active form, call, or payment in progress. Reload now to apply the new Shield mode?",
+                confirmLabel: "Reload",
+                cancelLabel: "Keep Page Open");
+            if (reloadConfirm)
+                ActivePane()?.Reload();
         }
 
+        UpdateActiveTabChrome();
+        if (ShieldPopup.IsOpen)
+            SyncShieldPopup();
+    }
+
+    private void ShieldPopupClose_Click(object sender, RoutedEventArgs e)
+    {
+        ShieldPopup.IsOpen = false;
+    }
+
+    private void ShieldPopupMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string raw } &&
+            Enum.TryParse<SiteShieldMode>(raw, out var mode))
+        {
+            ApplyPerSiteShieldMode(mode, reloadAfterChange: true);
+        }
+    }
+
+    private void ShieldPopupCookieBanner_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_updatingShieldPopup || _activeTab == null || _activeTab.IsNewTabPage)
+            return;
+
+        var host = AdBlockService.NormalizeHost(_activeTab.DisplayHost);
+        if (string.IsNullOrWhiteSpace(host))
+            return;
+
+        SiteShieldModeStore.SetCookieBannerOverride(_app.Settings, host, ShieldPopupCookieBannerCheck.IsChecked == true);
         _app.Storage.SaveSettings(_app.Settings);
         ActivePane()?.RefreshCosmeticAdBlock();
+    }
+
+    private void ShieldPopupFingerprintMode_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingShieldPopup || _activeTab == null || _activeTab.IsNewTabPage ||
+            FingerprintProtectionSiteCombo.SelectedValue is not string selected)
+            return;
+
+        var host = AdBlockService.NormalizeHost(_activeTab.DisplayHost);
+        if (string.IsNullOrWhiteSpace(host))
+            return;
+
+        var nextMode = selected == "Default"
+            ? (FingerprintProtectionMode?)null
+            : Enum.TryParse<FingerprintProtectionMode>(selected, out var parsed) ? parsed : null;
+        var currentOverride = FingerprintProtectionModeStore.GetOverride(_app.Settings, host);
+        if (currentOverride == nextMode)
+            return;
+
+        bool stateSensitive = AdaptiveShieldService.IsStateSensitiveSession(
+            _activeTab,
+            _activeTab.Url,
+            host,
+            _app.Downloads.Any(d => d.State == DownloadState.InProgress));
+        if (stateSensitive && !SearchDialogWindow.Confirm(
+                this,
+                "Reload to apply fingerprint protection?",
+                "This page may have an active form, call, or payment in progress. Reload now to apply the new mode?",
+                confirmLabel: "Reload",
+                cancelLabel: "Keep Page Open"))
+        {
+            SyncShieldPopup();
+            return;
+        }
+
+        FingerprintProtectionModeStore.SetOverride(_app.Settings, host, nextMode);
+        _app.Storage.SaveSettings(_app.Settings);
         ActivePane()?.Reload();
-        UpdateActiveTabChrome();
+        SyncShieldPopup();
+    }
+
+    private void ShieldPopupApplyRecovery_Click(object sender, RoutedEventArgs e)
+    {
+        var targetMode = _activeTab?.SuggestedRecoveryMode ?? SiteShieldMode.Compatible;
+        ShieldPopup.IsOpen = false;
+        ApplyPerSiteShieldMode(targetMode, reloadAfterChange: true);
+    }
+
+    private void ShieldPopupFixBroken_Click(object sender, RoutedEventArgs e)
+    {
+        ShieldPopup.IsOpen = false;
+        ApplyPerSiteShieldMode(SiteShieldMode.Compatible, reloadAfterChange: true);
+    }
+
+    private void ShieldPopupPrivacySettings_Click(object sender, RoutedEventArgs e)
+    {
+        ShieldPopup.IsOpen = false;
+        OpenSettings("Privacy");
     }
 
     private void ShieldBtn_RightClick(object sender, MouseButtonEventArgs e)
@@ -1884,7 +2069,7 @@ public partial class MainWindow : Window
             return;
 
         var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new version" : release.LatestVersion;
-        UpdateBannerText.Text = $"Search Browser {versionLabel} is available (current v{AppUpdateService.CurrentVersion}).";
+        UpdateBannerText.Text = $"Xer {versionLabel} is available (current v{AppUpdateService.CurrentVersion}).";
         UpdateBannerActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
             ? $"Install {versionLabel}"
             : "Open Release";
@@ -2053,6 +2238,9 @@ public partial class MainWindow : Window
         foreach (var pane in _panesByTabId.Values)
             pane.Dispose();
         _panesByTabId.Clear();
+
+        if (_isPrivate && !Application.Current.Windows.OfType<MainWindow>().Any(w => w.IsPrivateWindow && w != this))
+            _app.FingerprintProtection.ResetPrivateSession();
     }
 
     private async Task FinishExitCleanupAndCloseAsync(
@@ -2246,7 +2434,10 @@ public partial class MainWindow : Window
             UrlSecurityKind.LocalOrBlank => "No external network connection",
             _ => "No Certificate (Unencrypted communication)"
         };
-        SiteSecurityShieldText.Text = $"Shield: {(_app.Settings.TrackerBlockEnabled ? "Active (Strict Tracking Prevention)" : "Disabled")}";
+        var activeMode = SiteShieldModeStore.GetMode(_app.Settings, _activeTab.DisplayHost);
+        SiteSecurityShieldText.Text = activeMode == SiteShieldMode.Off
+            ? $"Shield: Off for this site (Tracking Prevention: {_app.Settings.TrackingPreventionLevel})"
+            : $"Shield: {activeMode} (Tracking Prevention: {_app.Settings.TrackingPreventionLevel})";
         SiteSecurityBlockedText.Text = $"{_activeTab.BlockedCount} trackers & ads blocked on this page";
         SiteSecurityPopup.IsOpen = true;
         if (SiteSecurityPopup.Child is UIElement securityCard)

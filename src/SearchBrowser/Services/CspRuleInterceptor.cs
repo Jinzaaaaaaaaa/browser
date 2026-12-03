@@ -121,10 +121,13 @@ internal sealed class CspRuleInterceptor : IDisposable
                     ? methodValue.GetString()!
                     : "GET";
                 var pageHost = Uri.TryCreate(url, UriKind.Absolute, out var pageUri) ? pageUri.Host : null;
+                var policy = pageUri != null
+                    ? ShieldPolicyResolver.Resolve(settings, pageHost, pageUri, FilterResourceType.Document, isMainDocument: true)
+                    : null;
 
-                if (string.Equals(resourceType, "Document", StringComparison.OrdinalIgnoreCase) &&
+                if (policy?.EnableCspInterception == true &&
+                    string.Equals(resourceType, "Document", StringComparison.OrdinalIgnoreCase) &&
                     WebViewPrivacyPolicyService.IsSafeHttpUrl(url) &&
-                    !AdBlockService.IsAllowlisted(pageHost, settings.AdBlockAllowlist) &&
                     _filterLists.TryCheckNetworkRequest(url!, url!, FilterResourceType.Document, method, out var match) &&
                     !match.Exception &&
                     !string.IsNullOrWhiteSpace(match.Csp) && match.Csp!.Length <= 8192 &&
@@ -147,6 +150,8 @@ internal sealed class CspRuleInterceptor : IDisposable
         }
         catch (Exception ex)
         {
+            if (_disposed)
+                return;
             if (requestId != null)
             {
                 try { await ContinueUnmodifiedAsync(requestId); }

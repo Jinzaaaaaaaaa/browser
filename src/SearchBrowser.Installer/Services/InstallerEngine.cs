@@ -217,7 +217,7 @@ public static class InstallerEngine
         var apiUrl = $"https://api.github.com/repos/{repo}/releases/latest";
         using var req = new HttpRequestMessage(HttpMethod.Get, apiUrl);
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.3");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.4");
 
         using var resp = await Http.SendAsync(req, ct);
         if (resp.StatusCode == HttpStatusCode.NotFound)
@@ -286,7 +286,7 @@ public static class InstallerEngine
             }
 
             var stagingDir = Path.Combine(tempRoot, "staging");
-            progress.Report(new InstallProgressReport("Extracting files", "Unpacking Search Browser...", null));
+            progress.Report(new InstallProgressReport("Extracting files", "Unpacking Xer...", null));
             await ExtractZipSafelyAsync(zipPath, stagingDir, ct);
 
             if (!File.Exists(Path.Combine(stagingDir, "SearchBrowser.exe")))
@@ -295,10 +295,10 @@ public static class InstallerEngine
             progress.Report(new InstallProgressReport("Checking runtime", "Verifying Microsoft Edge WebView2 Runtime...", null));
             await EnsureWebView2RuntimeAsync(tempRoot, progress, ct);
 
-            progress.Report(new InstallProgressReport("Closing active browser", "Checking for running Search Browser windows...", null));
+            progress.Report(new InstallProgressReport("Closing active browser", "Checking for running Xer windows...", null));
             await StopInstalledBrowserProcessesAsync(confirmCloseRunningApp, ct);
 
-            progress.Report(new InstallProgressReport("Installing files", "Updating Search Browser application folder...", null));
+            progress.Report(new InstallProgressReport("Installing files", "Updating Xer application folder...", null));
             Directory.CreateDirectory(InstallRootDirectory);
             Directory.CreateDirectory(InstallDataDirectory);
             SwapStagingIntoAppDirectory(stagingDir);
@@ -328,14 +328,14 @@ public static class InstallerEngine
         IProgress<InstallProgressReport> progress,
         CancellationToken ct)
     {
-        progress.Report(new InstallProgressReport("Closing active browser", "Checking for running Search Browser windows...", null));
+        progress.Report(new InstallProgressReport("Closing active browser", "Checking for running Xer windows...", null));
         await StopInstalledBrowserProcessesAsync(confirmCloseRunningApp, ct);
 
         progress.Report(new InstallProgressReport("Removing shortcuts", "Cleaning Desktop and Start Menu shortcuts...", null));
         DeleteShortcuts();
         UnregisterInstalledApp();
 
-        progress.Report(new InstallProgressReport("Removing files", "Deleting Search Browser application files...", null));
+        progress.Report(new InstallProgressReport("Removing files", "Deleting Xer application files...", null));
         if (Directory.Exists(InstallAppDirectory))
             Directory.Delete(InstallAppDirectory, recursive: true);
 
@@ -343,7 +343,7 @@ public static class InstallerEngine
             Directory.Delete(InstallDataDirectory, recursive: true);
 
         ScheduleSelfCleanupIfRunningFromInstallRoot(removeUserData);
-        progress.Report(new InstallProgressReport("Uninstalled", "Search Browser has been removed.", 100));
+        progress.Report(new InstallProgressReport("Uninstalled", "Xer has been removed.", 100));
     }
 
     public static void LaunchInstalledBrowser()
@@ -372,7 +372,7 @@ public static class InstallerEngine
     private static async Task<string> DownloadSmallTextAsync(string url, CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.3");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.4");
         using var resp = await Http.SendAsync(req, ct);
         resp.EnsureSuccessStatusCode();
         return await resp.Content.ReadAsStringAsync(ct);
@@ -386,7 +386,7 @@ public static class InstallerEngine
         CancellationToken ct)
     {
         using var req = new HttpRequestMessage(HttpMethod.Get, url);
-        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.3");
+        req.Headers.UserAgent.ParseAdd("SearchBrowserSetup/1.4.4");
 
         using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, ct);
         resp.EnsureSuccessStatusCode();
@@ -423,14 +423,14 @@ public static class InstallerEngine
                     var mbTotal = totalBytes.Value / (1024.0 * 1024.0);
                     var pct = Math.Clamp(totalRead * 100.0 / totalBytes.Value, 0, 99);
                     progress.Report(new InstallProgressReport(
-                        "Downloading Search Browser",
+                        "Downloading Xer",
                         $"{mbRead:0.0} MB of {mbTotal:0.0} MB",
                         pct));
                 }
                 else
                 {
                     progress.Report(new InstallProgressReport(
-                        "Downloading Search Browser",
+                        "Downloading Xer",
                         $"{mbRead:0.0} MB downloaded...",
                         null));
                 }
@@ -542,7 +542,7 @@ public static class InstallerEngine
             return;
 
         if (!confirmCloseRunningApp())
-            throw new OperationCanceledException("Installation cancelled while Search Browser is running.");
+            throw new OperationCanceledException("Installation cancelled while Xer is running.");
 
         foreach (var proc in matching)
         {
@@ -690,18 +690,31 @@ public static class InstallerEngine
             return;
 
         dynamic shell = Activator.CreateInstance(shellType)!;
-        var desktopLnk = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
-            "Search Browser.lnk");
-        var startMenuLnk = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
-            "Search Browser.lnk");
+        var desktopDir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var startMenuDir = Environment.GetFolderPath(Environment.SpecialFolder.Programs);
+        var desktopLnk = Path.Combine(desktopDir, "Xer.lnk");
+        var startMenuLnk = Path.Combine(startMenuDir, "Xer.lnk");
+
+        DeleteLegacyShortcut(Path.Combine(desktopDir, "Search Browser.lnk"));
+        DeleteLegacyShortcut(Path.Combine(startMenuDir, "Search Browser.lnk"));
 
         if (createDesktop)
             WriteShortcut(shell, desktopLnk);
 
         if (createStartMenu)
             WriteShortcut(shell, startMenuLnk);
+    }
+
+    private static void DeleteLegacyShortcut(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+                File.Delete(path);
+        }
+        catch
+        {
+        }
     }
 
     private static void WriteShortcut(dynamic shell, string linkPath)
@@ -714,7 +727,7 @@ public static class InstallerEngine
         shortcut.TargetPath = InstalledExePath;
         shortcut.WorkingDirectory = InstallAppDirectory;
         shortcut.IconLocation = $"{InstalledExePath},0";
-        shortcut.Description = "Search Browser for Windows";
+        shortcut.Description = "Xer for Windows";
         shortcut.Save();
     }
 
@@ -722,6 +735,8 @@ public static class InstallerEngine
     {
         string[] paths =
         [
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Xer.lnk"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Xer.lnk"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Search Browser.lnk"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "Search Browser.lnk")
         ];
@@ -744,9 +759,9 @@ public static class InstallerEngine
         using (var uninstall = Registry.CurrentUser.CreateSubKey(
                    @"Software\Microsoft\Windows\CurrentVersion\Uninstall\SearchBrowser"))
         {
-            uninstall.SetValue("DisplayName", "Search Browser");
-            uninstall.SetValue("DisplayVersion", GetInstalledVersion() ?? "1.4.3");
-            uninstall.SetValue("Publisher", "Search Browser Contributors");
+            uninstall.SetValue("DisplayName", "Xer");
+            uninstall.SetValue("DisplayVersion", GetInstalledVersion() ?? "1.4.4");
+            uninstall.SetValue("Publisher", "Xer Contributors");
             uninstall.SetValue("DisplayIcon", InstalledExePath);
             uninstall.SetValue("InstallLocation", InstallRootDirectory);
             uninstall.SetValue("UninstallString", $"\"{InstalledSetupPath}\" --uninstall");
@@ -754,7 +769,7 @@ public static class InstallerEngine
             uninstall.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
 
-        foreach (var exeName in new[] { "SearchBrowser.exe", "search.exe" })
+        foreach (var exeName in new[] { "SearchBrowser.exe", "xer.exe", "search.exe" })
         {
             using var appPath = Registry.CurrentUser.CreateSubKey(
                 $@"Software\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
@@ -775,7 +790,7 @@ public static class InstallerEngine
         {
         }
 
-        foreach (var exeName in new[] { "SearchBrowser.exe", "search.exe" })
+        foreach (var exeName in new[] { "SearchBrowser.exe", "xer.exe", "search.exe" })
         {
             try
             {

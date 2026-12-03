@@ -40,7 +40,7 @@
 
                 <TextBlock x:Name="EyebrowText"
                            Grid.Column="1"
-                           Text="SEARCH BROWSER"
+                           Text="XER"
                            FontSize="10.5"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextMutedBrush}"

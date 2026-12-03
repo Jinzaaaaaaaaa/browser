@@ -100,6 +100,11 @@ public sealed class WebViewEnvironmentManager
             args.Add("--disable-features=InterestFeedContentSuggestions,OptimizationHints,PrivacySandboxAdsAPIsOverride,BrowsingTopics,AttributionReportingCrossAppWeb,Fledge,InterestGroupStorage,AdInterestGroupAPI");
         }
 
+        if (settings.StreamFriendlyVideoCapture)
+        {
+            args.Add("--disable-direct-composition-video-overlays");
+        }
+
         var doh = PrivacyHeaderService.SanitizeDohTemplate(settings.CustomDohTemplate);
         if (!string.IsNullOrEmpty(doh))
         {

@@ -88,7 +88,7 @@ public sealed class FilterListServiceTests
         Assert.Equal(defaults.Count, defaults.Select(subscription => subscription.Id)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Count());
-        Assert.Contains(defaults, d => d.Id == "fanboy-cookie" && d.Enabled);
+        Assert.Contains(defaults, d => d.Id == "fanboy-cookie" && !d.Enabled);
         Assert.Contains(defaults, d => d.Id == "fanboy-annoyance" && !d.Enabled);
         Assert.Contains(defaults, d => d.Id == "ublock-filters" && d.Enabled);
         Assert.Contains(defaults, d => d.Id == "ublock-privacy" && d.Enabled);

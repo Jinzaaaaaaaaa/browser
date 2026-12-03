@@ -16,7 +16,7 @@ namespace SearchBrowser.Services;
 /// </summary>
 public static class AppUpdateService
 {
-    public const string CurrentVersion = "1.4.3";
+    public const string CurrentVersion = "1.4.4";
     public const string PlaceholderReleaseRepo = "YOUR_GITHUB_USERNAME/search-browser";
 
     private static readonly Regex RepoSlugRegex = new(
@@ -301,7 +301,7 @@ public static class AppUpdateService
             if (!SearchDialogWindow.Confirm(
                     owner,
                     "Install Update",
-                    $"Search Browser needs to close before installing {versionLabel}. Close and run SearchBrowserSetup now?",
+                    $"Xer needs to close before installing {versionLabel}. Close and run SearchBrowserSetup now?",
                     confirmLabel: "Close & Update",
                     cancelLabel: "Cancel",
                     eyebrow: "UPDATE"))

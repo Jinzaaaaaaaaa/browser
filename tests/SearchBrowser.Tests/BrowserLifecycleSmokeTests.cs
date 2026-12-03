@@ -43,7 +43,7 @@ public sealed class BrowserLifecycleSmokeTests
                 var path = context.Request.Url?.AbsolutePath ?? string.Empty;
                 if (path == "/start")
                 {
-                    const string page = "<!doctype html><form method='post' action='/logout?utm_source=facebook'><input name='token' value='session-marker'></form><script>document.forms[0].submit()</script>";
+                    const string page = "<!doctype html><canvas id='fingerprint' width='16' height='16'></canvas><form method='post' action='/logout?utm_source=facebook'><input name='token' value='session-marker'><input type='hidden' name='fp' id='fp'></form><script>const canvas=document.getElementById('fingerprint');const context=canvas.getContext('2d');context.fillStyle='rgb(17,34,51)';context.fillRect(0,0,16,16);const pixels=context.getImageData(0,0,16,16).data;let changed=false;for(let i=0;i<pixels.length;i+=4){if(pixels[i]!==17||pixels[i+1]!==34||pixels[i+2]!==51){changed=true;break}}const first=canvas.toDataURL();const second=canvas.toDataURL();const image=new Image();image.onload=()=>{const sameSize=image.naturalWidth===16&&image.naturalHeight===16;document.getElementById('fp').value=changed&&first===second&&sameSize?'protected':'unprotected';document.forms[0].submit()};image.onerror=()=>{document.getElementById('fp').value='unprotected';document.forms[0].submit()};image.src=first</script>";
                     await WriteResponseAsync(context, page);
                     continue;
                 }
@@ -75,6 +75,7 @@ public sealed class BrowserLifecycleSmokeTests
                     AutoUpdateFilterLists = false,
                     StripTrackingParams = true,
                     HttpsOnlyMode = true,
+                    FingerprintProtectionMode = FingerprintProtectionMode.Balanced,
                     FilterListSubscriptions =
                     [
                         new FilterListSubscription
@@ -103,6 +104,8 @@ public sealed class BrowserLifecycleSmokeTests
 
                 var pane = new BrowserPaneHost(app, new Space { Id = "post-test", ProfileFolderName = "post_test" }, new BrowserTab());
                 var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var webResourceObserved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var navigationResult = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
                 pane.NavigationSucceeded += (_, _) =>
                 {
                     if (Uri.TryCreate(pane.Tab.Url, UriKind.Absolute, out var current) && current.AbsolutePath == "/logout")
@@ -116,11 +119,40 @@ public sealed class BrowserLifecycleSmokeTests
                 try
                 {
                     window.Show();
-                    await pane.NavigateAsync($"{baseUrl}start");
-                    await logoutRequest.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                    var navigationTask = pane.NavigateAsync($"{baseUrl}start");
+                    var webView = FindWebView(pane) ?? throw new InvalidOperationException("Pane did not create a WebView2 control.");
+                    bool observerAttached = false;
+                    void AttachObserver()
+                    {
+                        if (observerAttached || webView.CoreWebView2 == null)
+                            return;
+
+                        observerAttached = true;
+                        webView.CoreWebView2.WebResourceRequested += (_, args) =>
+                        {
+                            if (Uri.TryCreate(args.Request.Uri, UriKind.Absolute, out var requestUri) &&
+                                requestUri.AbsolutePath is "/start" or "/logout")
+                                webResourceObserved.TrySetResult($"{args.ResourceContext}/{requestUri.AbsolutePath}");
+                        };
+                        webView.CoreWebView2.NavigationCompleted += (_, args) =>
+                            navigationResult.TrySetResult($"{args.IsSuccess}/{args.WebErrorStatus}/{webView.CoreWebView2.Source}");
+                    }
+                    webView.CoreWebView2InitializationCompleted += (_, args) =>
+                    {
+                        if (args.IsSuccess)
+                            AttachObserver();
+                    };
+                    AttachObserver();
+                    await navigationTask;
+                    try { await logoutRequest.Task.WaitAsync(TimeSpan.FromSeconds(15)); }
+                    catch (TimeoutException)
+                    {
+                        var requestState = webResourceObserved.Task.IsCompleted ? webResourceObserved.Task.Result : "no WebResourceRequested event";
+                        var navState = navigationResult.Task.IsCompleted ? navigationResult.Task.Result : "no NavigationCompleted event";
+                        throw new InvalidOperationException($"POST target was not reached. Observed request: {requestState}; navigation: {navState}; core source: {webView.CoreWebView2?.Source}");
+                    }
                     await completed.Task.WaitAsync(TimeSpan.FromSeconds(15));
 
-                    var webView = FindWebView(pane) ?? throw new InvalidOperationException("Pane did not create a WebView2 control.");
                     string? display = null;
                     for (var attempt = 0; attempt < 30; attempt++)
                     {
@@ -143,7 +175,7 @@ public sealed class BrowserLifecycleSmokeTests
             var request = await logoutRequest.Task.WaitAsync(TimeSpan.FromSeconds(5));
             Assert.Equal("POST", request.Method);
             Assert.Equal("/logout", request.Path);
-            Assert.Equal("token=session-marker", request.Body);
+            Assert.Equal("token=session-marker&fp=protected", request.Body);
             await server.WaitAsync(TimeSpan.FromSeconds(5));
         }
         finally
@@ -160,6 +192,127 @@ public sealed class BrowserLifecycleSmokeTests
         }
     }
 
+    [Fact]
+    public async Task CrossSiteLink_RegistersFingerprintScriptBeforeFirstPageScript()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"SearchBrowserFingerprintLink_{Guid.NewGuid():N}");
+        using var mainPortProbe = new TcpListener(IPAddress.Loopback, 0);
+        mainPortProbe.Start();
+        var mainPort = ((IPEndPoint)mainPortProbe.LocalEndpoint).Port;
+        mainPortProbe.Stop();
+        using var childPortProbe = new TcpListener(IPAddress.Loopback, 0);
+        childPortProbe.Start();
+        var childPort = ((IPEndPoint)childPortProbe.LocalEndpoint).Port;
+        childPortProbe.Stop();
+
+        var mainUrl = $"http://localhost:{mainPort}/";
+        var childUrl = $"http://localhost:{childPort}/child";
+        using var mainListener = new HttpListener();
+        mainListener.Prefixes.Add(mainUrl);
+        mainListener.Start();
+        using var childListener = new HttpListener();
+        childListener.Prefixes.Add($"http://localhost:{childPort}/");
+        childListener.Start();
+
+        var mainHtml = $"<!doctype html><title>launcher</title><a id='go' href='{childUrl}'>go</a>";
+        var childHtml = """
+            <!doctype html><canvas id="fingerprint" width="16" height="16"></canvas>
+            <script>
+              const canvas = document.getElementById('fingerprint');
+              const context = canvas.getContext('2d');
+              context.fillStyle = 'rgb(17,34,51)';
+              context.fillRect(0, 0, 16, 16);
+              const pixels = context.getImageData(0, 0, 16, 16).data;
+              let changed = false;
+              for (let i = 0; i < pixels.length; i += 4) {
+                if (pixels[i] !== 17 || pixels[i + 1] !== 34 || pixels[i + 2] !== 51) { changed = true; break; }
+              }
+              document.title = changed ? 'protected' : 'unprotected';
+            </script>
+            """;
+        var mainServer = ServePageAsync(mainListener, mainHtml);
+        var childServer = ServePageAsync(childListener, childHtml);
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await WpfTestHost.RunAsync(async app =>
+            {
+                var storage = new StorageService(Path.Combine(directory, "data"));
+                var settings = new AppSettings
+                {
+                    AdBlockEnabled = false,
+                    AutoUpdateFilterLists = false,
+                    FingerprintProtectionMode = FingerprintProtectionMode.Balanced
+                };
+                var filters = new FilterListService(storage);
+                SetAppProperty(app, nameof(App.Storage), storage);
+                SetAppProperty(app, nameof(App.Settings), settings);
+                SetAppProperty(app, nameof(App.Session), new SessionState());
+                SetAppProperty(app, nameof(App.FilterLists), filters);
+                SetAppProperty(app, nameof(App.AdBlock), new AdBlockService(filters));
+                SetAppProperty(app, nameof(App.EnvironmentManager), new WebViewEnvironmentManager(storage, () => settings));
+                SetAppProperty(app, nameof(App.Favicons), new FaviconService(storage));
+                SetAppProperty(app, nameof(App.SiteDiagnostics), new SiteDiagnosticsService(storage.SiteDiagnosticsPath, () => false));
+
+                var pane = new BrowserPaneHost(app, new Space { Id = "fingerprint-link", ProfileFolderName = "fingerprint_link" }, new BrowserTab());
+                var initialLoaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var childLoaded = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pane.NavigationSucceeded += (_, _) =>
+                {
+                    if (Uri.TryCreate(pane.Tab.Url, UriKind.Absolute, out var current) && current.AbsolutePath == "/child")
+                        childLoaded.TrySetResult(true);
+                    else if (Uri.TryCreate(pane.Tab.Url, UriKind.Absolute, out current) && current.AbsolutePath == "/")
+                        initialLoaded.TrySetResult(true);
+                };
+                var window = new Window
+                {
+                    Content = pane, Width = 480, Height = 320, Left = -10000, Top = -10000,
+                    Opacity = 0.01, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow
+                };
+
+                try
+                {
+                    window.Show();
+                    await pane.NavigateAsync(mainUrl);
+                    await initialLoaded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                    var webView = FindWebView(pane) ?? throw new InvalidOperationException("Pane did not create a WebView2 control.");
+                    await webView.CoreWebView2.ExecuteScriptAsync("document.getElementById('go').click()");
+                    await childLoaded.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+                    string? title = null;
+                    for (var attempt = 0; attempt < 20; attempt++)
+                    {
+                        title = webView.CoreWebView2.DocumentTitle;
+                        if (title == "protected")
+                            break;
+                        await Task.Delay(50);
+                    }
+                    Assert.Equal("protected", title);
+                }
+                finally
+                {
+                    pane.Dispose();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            mainListener.Stop();
+            childListener.Stop();
+            try { await mainServer.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+            try { await childServer.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+            try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
     private static async Task WriteResponseAsync(HttpListenerContext context, string html)
     {
         var bytes = Encoding.UTF8.GetBytes(html);
@@ -168,6 +321,18 @@ public sealed class BrowserLifecycleSmokeTests
         await context.Response.OutputStream.WriteAsync(bytes);
         context.Response.Close();
     }
+
+    private static Task ServePageAsync(HttpListener listener, string html) => Task.Run(async () =>
+    {
+        while (listener.IsListening)
+        {
+            HttpListenerContext context;
+            try { context = await listener.GetContextAsync(); }
+            catch (HttpListenerException) { return; }
+            catch (ObjectDisposedException) { return; }
+            await WriteResponseAsync(context, html);
+        }
+    });
 
     [Fact]
     public async Task BackgroundPane_SleepsAndWakesWithoutLosingPage()
@@ -230,6 +395,288 @@ public sealed class BrowserLifecycleSmokeTests
         }
         finally
         {
+            try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task BrowserPane_BlocksFilterListedIframeBeforeItReachesServer()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"SearchBrowserIframe_{Guid.NewGuid():N}");
+        using var mainPortProbe = new TcpListener(IPAddress.Loopback, 0);
+        mainPortProbe.Start();
+        var mainPort = ((IPEndPoint)mainPortProbe.LocalEndpoint).Port;
+        mainPortProbe.Stop();
+        using var iframePortProbe = new TcpListener(IPAddress.Loopback, 0);
+        iframePortProbe.Start();
+        var iframePort = ((IPEndPoint)iframePortProbe.LocalEndpoint).Port;
+        iframePortProbe.Stop();
+
+        var mainUrl = $"http://localhost:{mainPort}/";
+        var iframeUrl = $"http://localhost:{iframePort}/tracker";
+        using var mainListener = new HttpListener();
+        mainListener.Prefixes.Add(mainUrl);
+        mainListener.Start();
+        using var iframeListener = new HttpListener();
+        iframeListener.Prefixes.Add($"http://localhost:{iframePort}/");
+        iframeListener.Start();
+        var iframeReachedServer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var mainServer = Task.Run(async () =>
+        {
+            while (mainListener.IsListening)
+            {
+                HttpListenerContext context;
+                try { context = await mainListener.GetContextAsync(); }
+                catch (HttpListenerException) { return; }
+                catch (ObjectDisposedException) { return; }
+
+                await WriteResponseAsync(
+                    context,
+                    $"<!doctype html><title>Iframe filter fixture</title><iframe src='{iframeUrl}'></iframe>");
+            }
+        });
+        var iframeServer = Task.Run(async () =>
+        {
+            while (iframeListener.IsListening)
+            {
+                HttpListenerContext context;
+                try { context = await iframeListener.GetContextAsync(); }
+                catch (HttpListenerException) { return; }
+                catch (ObjectDisposedException) { return; }
+
+                iframeReachedServer.TrySetResult(true);
+                await WriteResponseAsync(context, "<!doctype html><title>Tracker frame</title>");
+            }
+        });
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await WpfTestHost.RunAsync(async app =>
+            {
+                var storage = new StorageService(Path.Combine(directory, "data"));
+                File.WriteAllText(Path.Combine(storage.FilterListsDirectory, "iframe-test.txt"), "||localhost^");
+                var settings = new AppSettings
+                {
+                    AdBlockEnabled = true,
+                    TrackerBlockEnabled = true,
+                    SiteDiagnosticsEnabled = true,
+                    AutoUpdateFilterLists = false,
+                    FilterListSubscriptions =
+                    [
+                        new FilterListSubscription
+                        {
+                            Id = "iframe-test",
+                            Name = "Iframe test",
+                            FileName = "iframe-test.txt",
+                            Enabled = true
+                        }
+                    ]
+                };
+                var filters = new FilterListService(storage);
+                await filters.LoadCachedListsAsync(settings);
+                SetAppProperty(app, nameof(App.Storage), storage);
+                SetAppProperty(app, nameof(App.Settings), settings);
+                SetAppProperty(app, nameof(App.Session), new SessionState());
+                SetAppProperty(app, nameof(App.FilterLists), filters);
+                SetAppProperty(app, nameof(App.AdBlock), new AdBlockService(filters));
+                SetAppProperty(app, nameof(App.EnvironmentManager), new WebViewEnvironmentManager(storage, () => settings));
+                SetAppProperty(app, nameof(App.Favicons), new FaviconService(storage));
+                var diagnostics = new SiteDiagnosticsService(storage.SiteDiagnosticsPath, () => settings.SiteDiagnosticsEnabled);
+                SetAppProperty(app, nameof(App.SiteDiagnostics), diagnostics);
+
+                var pane = new BrowserPaneHost(
+                    app,
+                    new Space { Id = "iframe-filter-test", ProfileFolderName = "iframe_filter_test" },
+                    new BrowserTab());
+                var iframeRequestObserved = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var navigationCompleted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                pane.NavigationSucceeded += (_, _) => navigationCompleted.TrySetResult(true);
+                var window = new Window
+                {
+                    Content = pane,
+                    Width = 480,
+                    Height = 320,
+                    Left = -10000,
+                    Top = -10000,
+                    Opacity = 0.01,
+                    ShowInTaskbar = false,
+                    WindowStyle = WindowStyle.ToolWindow
+                };
+                try
+                {
+                    window.Show();
+                    var navigationTask = pane.NavigateAsync(mainUrl);
+                    var webView = FindWebView(pane) ?? throw new InvalidOperationException("Pane did not create a WebView2 control.");
+                    bool observerAttached = false;
+                    void AttachRequestObserver()
+                    {
+                        if (observerAttached || webView.CoreWebView2 == null)
+                            return;
+
+                        observerAttached = true;
+                        webView.CoreWebView2.WebResourceRequested += (_, requestArgs) =>
+                        {
+                            if (!Uri.TryCreate(requestArgs.Request.Uri, UriKind.Absolute, out var requestUri) ||
+                                requestUri.AbsolutePath != "/tracker")
+                            {
+                                return;
+                            }
+
+                            var destination = requestArgs.Request.Headers.Contains("Sec-Fetch-Dest")
+                                ? requestArgs.Request.Headers.GetHeader("Sec-Fetch-Dest")
+                                : "missing";
+                            iframeRequestObserved.TrySetResult($"{requestArgs.ResourceContext}/{destination}");
+                        };
+                    }
+                    webView.CoreWebView2InitializationCompleted += (_, args) =>
+                    {
+                        if (args.IsSuccess)
+                            AttachRequestObserver();
+                    };
+                    AttachRequestObserver();
+                    await navigationTask;
+                    await navigationCompleted.Task.WaitAsync(TimeSpan.FromSeconds(15));
+
+                    var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+                    IReadOnlyList<SiteDiagnosticsService.DiagnosticSummaryEntry> entries = [];
+                    while (DateTime.UtcNow < deadline &&
+                           !iframeReachedServer.Task.IsCompleted &&
+                           !entries.Any(entry => entry.Event == "blocked-request" && entry.Source == "filter-list-engine"))
+                    {
+                        entries = diagnostics.GetRecentEntries("localhost");
+                        await Task.Delay(50);
+                    }
+
+                    entries = diagnostics.GetRecentEntries("localhost");
+                    var blockedIframeEntries = entries.Where(entry =>
+                        entry.Event == "blocked-request" &&
+                        entry.RequestHost == "localhost" &&
+                        entry.Source == "filter-list-engine").ToArray();
+                    Assert.True(
+                        blockedIframeEntries.Length > 0,
+                        "No filter-engine block was recorded. Decisions: " +
+                        string.Join(", ", entries.Select(entry => $"{entry.Event}/{entry.ResourceType}/{entry.Source}")) +
+                        $"; observed iframe request: {(iframeRequestObserved.Task.IsCompleted ? iframeRequestObserved.Task.Result : "none")}");
+                    Assert.Contains(entries, entry =>
+                        entry.Event == "allowed-request" &&
+                        entry.RequestHost == "localhost" &&
+                        entry.ResourceType == "Document" &&
+                        entry.Source == "top-level-document");
+                    var observedIframeRequest = await iframeRequestObserved.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                    Assert.StartsWith("Document/", observedIframeRequest);
+                    Assert.Contains(blockedIframeEntries, entry => entry.ResourceType == "Subdocument");
+                    Assert.False(iframeReachedServer.Task.IsCompleted, "The filter-listed iframe request reached its server.");
+                }
+                finally
+                {
+                    pane.Dispose();
+                    window.Close();
+                }
+            });
+        }
+        finally
+        {
+            mainListener.Stop();
+            iframeListener.Stop();
+            try { await mainServer.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+            try { await iframeServer.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+            try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    [Fact]
+    public async Task BrowserPane_WaitsForCachedFilterListsBeforeCreatingWebView()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), $"SearchBrowserFilterReady_{Guid.NewGuid():N}");
+        using var portProbe = new TcpListener(IPAddress.Loopback, 0);
+        portProbe.Start();
+        var port = ((IPEndPoint)portProbe.LocalEndpoint).Port;
+        portProbe.Stop();
+
+        var url = $"http://localhost:{port}/";
+        using var listener = new HttpListener();
+        listener.Prefixes.Add(url);
+        listener.Start();
+        var pageReachedServer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = Task.Run(async () =>
+        {
+            try
+            {
+                var context = await listener.GetContextAsync();
+                pageReachedServer.TrySetResult(true);
+                await WriteResponseAsync(context, "<!doctype html><title>Filter lists ready</title>");
+            }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
+        });
+
+        try
+        {
+            Directory.CreateDirectory(directory);
+            await WpfTestHost.RunAsync(async app =>
+            {
+                var storage = new StorageService(Path.Combine(directory, "data"));
+                var settings = new AppSettings { AdBlockEnabled = false, AutoUpdateFilterLists = false };
+                var filters = new FilterListService(storage);
+                SetAppProperty(app, nameof(App.Storage), storage);
+                SetAppProperty(app, nameof(App.Settings), settings);
+                SetAppProperty(app, nameof(App.Session), new SessionState());
+                SetAppProperty(app, nameof(App.FilterLists), filters);
+                SetAppProperty(app, nameof(App.AdBlock), new AdBlockService(filters));
+                SetAppProperty(app, nameof(App.EnvironmentManager), new WebViewEnvironmentManager(storage, () => settings));
+                SetAppProperty(app, nameof(App.Favicons), new FaviconService(storage));
+                SetAppProperty(app, nameof(App.SiteDiagnostics), new SiteDiagnosticsService(storage.SiteDiagnosticsPath, () => false));
+
+                var filterListsReady = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                SetAppProperty(app, "FilterListsReady", filterListsReady.Task);
+                var pane = new BrowserPaneHost(
+                    app,
+                    new Space { Id = "filter-ready-test", ProfileFolderName = "filter_ready_test" },
+                    new BrowserTab());
+                var window = new Window
+                {
+                    Content = pane, Width = 480, Height = 320, Left = -10000, Top = -10000,
+                    Opacity = 0.01, ShowInTaskbar = false, WindowStyle = WindowStyle.ToolWindow
+                };
+                Task? navigationTask = null;
+                try
+                {
+                    window.Show();
+                    navigationTask = pane.NavigateAsync(url);
+                    Assert.Null(FindWebView(pane));
+
+                    filterListsReady.TrySetResult(true);
+                    await navigationTask;
+                    await pageReachedServer.Task.WaitAsync(TimeSpan.FromSeconds(15));
+                }
+                finally
+                {
+                    filterListsReady.TrySetResult(true);
+                    pane.Dispose();
+                    window.Close();
+                    if (navigationTask != null)
+                    {
+                        try { await navigationTask; }
+                        catch { }
+                    }
+                }
+            });
+        }
+        finally
+        {
+            listener.Stop();
+            try { await server.WaitAsync(TimeSpan.FromSeconds(5)); }
+            catch (HttpListenerException) { }
+            catch (ObjectDisposedException) { }
             try { if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true); }
             catch (IOException) { }
             catch (UnauthorizedAccessException) { }

@@ -23,6 +23,37 @@ public static class PermissionService
                    CoreWebView2PermissionKind.Camera or CoreWebView2PermissionKind.Autoplay);
     }
 
+    public static bool CanRequestScreenCapture(
+        string? sourceFrameUri,
+        string? topLevelUri,
+        bool isForeground,
+        AppSettings? settings = null,
+        string? spaceId = null)
+    {
+        if (!isForeground)
+            return false;
+
+        var topOrigin = NormalizeOrigin(topLevelUri);
+        if (topOrigin == null)
+            return false;
+
+        if (!string.IsNullOrWhiteSpace(sourceFrameUri))
+        {
+            var frameOrigin = NormalizeOrigin(sourceFrameUri);
+            if (frameOrigin == null || !string.Equals(frameOrigin, topOrigin, StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        if (settings != null && !string.IsNullOrWhiteSpace(spaceId))
+        {
+            var saved = GetDecision(topOrigin, "ScreenCapture", settings, spaceId);
+            if (string.Equals(saved, "Deny", StringComparison.OrdinalIgnoreCase))
+                return false;
+        }
+
+        return true;
+    }
+
     public static string? NormalizeOrigin(string? value)
     {
         if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||

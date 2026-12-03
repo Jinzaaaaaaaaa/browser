@@ -9,12 +9,16 @@ internal static class AdBlockPageScriptService
 
     public static string BuildProceduralRuntimeScript() => ProceduralRuntime.Value;
 
-    public static string BuildDocumentStartRulesScript(string targetUrl, NativeCosmeticResources resources)
+    public static string BuildDocumentStartRulesScript(
+        string targetUrl,
+        NativeCosmeticResources resources,
+        bool allowDestructiveDomRemoval = false)
     {
         var targetJson = JsonSerializer.Serialize(targetUrl);
         var actionsJson = JsonSerializer.Serialize(resources.ProceduralActions);
         var scriptlets = resources.InjectedScript ?? string.Empty;
         var cosmeticStyle = BuildCosmeticStyleScript(targetUrl, resources.HideSelectors);
+        var allowRemoveFlag = allowDestructiveDomRemoval ? "true" : "false";
 
         return $$"""
             (() => {
@@ -31,6 +35,14 @@ internal static class AdBlockPageScriptService
                 {{scriptlets}}
 
                 const actionRules = {{actionsJson}};
+                const allowDestructiveRemove = {{allowRemoveFlag}};
+                const hideNonDestructive = (element) => {
+                    element.style.setProperty('display', 'none', 'important');
+                    element.style.setProperty('visibility', 'hidden', 'important');
+                    element.style.setProperty('pointer-events', 'none', 'important');
+                    if (!element.hasAttribute('aria-hidden'))
+                        element.setAttribute('aria-hidden', 'true');
+                };
                 const applyProceduralRules = () => {
                     const runtime = globalThis.SearchBrowserProceduralFilters;
                     if (!runtime) return;
@@ -43,7 +55,8 @@ internal static class AdBlockPageScriptService
                                 if (!action) {
                                     element.style.setProperty('display', 'none', 'important');
                                 } else if (action.type === 'remove') {
-                                    element.remove();
+                                    if (allowDestructiveRemove) element.remove();
+                                    else hideNonDestructive(element);
                                 } else if (action.type === 'style' && typeof action.arg === 'string') {
                                     element.style.cssText += ';' + action.arg;
                                 } else if (action.type === 'remove-attr' && typeof action.arg === 'string') {
@@ -58,11 +71,34 @@ internal static class AdBlockPageScriptService
                 applyProceduralRules();
                 if (actionRules.length && document.documentElement) {
                     let scheduled = false;
-                    new MutationObserver(() => {
+                    let observer;
+                    const runProcedural = () => {
+                        scheduled = false;
+                        observer?.disconnect();
+                        try {
+                            applyProceduralRules();
+                        } finally {
+                            if (document.documentElement) {
+                                observer?.observe(document.documentElement, {
+                                    childList: true,
+                                    subtree: true,
+                                    attributes: true,
+                                    attributeFilter: ['class', 'id'],
+                                });
+                            }
+                        }
+                    };
+                    observer = new MutationObserver(() => {
                         if (scheduled) return;
                         scheduled = true;
-                        setTimeout(() => { scheduled = false; applyProceduralRules(); }, 350);
-                    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true });
+                        setTimeout(runProcedural, 350);
+                    });
+                    observer.observe(document.documentElement, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                        attributeFilter: ['class', 'id'],
+                    });
                 }
             })();
             """;
@@ -114,7 +150,7 @@ internal static class AdBlockPageScriptService
             let sequence = 0;
             let style;
             let observer;
-            let pending = [];
+            let pending = new Set();
             let timer = 0;
             let active = false;
             const appliedSelectors = new Set();
@@ -172,7 +208,8 @@ internal static class AdBlockPageScriptService
                     ids,
                 });
             };
-            const collect = (root) => {
+            const collect = (root, maxElements = maximumElementsPerScan) => {
+                if (seenClasses.size >= maximumValues && seenIds.size >= maximumValues) return 0;
                 const classes = new Set();
                 const ids = new Set();
                 const add = (element) => {
@@ -188,11 +225,14 @@ internal static class AdBlockPageScriptService
                         ids.add(element.id);
                     }
                 };
-                if (root instanceof Element && root.matches('[class], [id]')) add(root);
-                if (root.querySelectorAll) {
-                    let scanned = 0;
+                let scanned = 0;
+                if (root instanceof Element && root.matches('[class], [id]')) {
+                    add(root);
+                    scanned++;
+                }
+                if (root.querySelectorAll && scanned < maxElements) {
                     for (const element of root.querySelectorAll('[class], [id]')) {
-                        if (scanned++ >= maximumElementsPerScan) break;
+                        if (scanned++ >= maxElements) break;
                         add(element);
                     }
                 }
@@ -201,6 +241,12 @@ internal static class AdBlockPageScriptService
                 for (let i = 0; i < Math.max(classValues.length, idValues.length); i += 512) {
                     sendBatch(classValues.slice(i, i + 512), idValues.slice(i, i + 512));
                 }
+                if (seenClasses.size >= maximumValues && seenIds.size >= maximumValues) {
+                    observer?.disconnect();
+                    observer = undefined;
+                    pending.clear();
+                }
+                return scanned;
             };
             const stop = () => {
                 if (!active) return;
@@ -209,7 +255,7 @@ internal static class AdBlockPageScriptService
                 observer = undefined;
                 if (timer !== 0) clearTimeout(timer);
                 timer = 0;
-                pending = [];
+                pending.clear();
                 pendingRequests.clear();
                 style?.remove();
                 style = undefined;
@@ -221,28 +267,37 @@ internal static class AdBlockPageScriptService
                 if (active) return;
                 active = true;
                 collect(document);
-                if (!document.documentElement) {
-                    active = false;
+                if (!document.documentElement || (seenClasses.size >= maximumValues && seenIds.size >= maximumValues)) {
+                    active = !!document.documentElement;
                     return;
                 }
                 const flush = () => {
                     timer = 0;
-                    const batch = pending;
-                    pending = [];
-                    for (const node of batch) if (node instanceof Element) collect(node);
+                    const batch = Array.from(pending);
+                    pending.clear();
+                    let remaining = maximumElementsPerScan;
+                    for (const node of batch) {
+                        if (remaining <= 0) break;
+                        if (!(node instanceof Element) || !node.isConnected) continue;
+                        remaining -= collect(node, remaining);
+                    }
                 };
                 observer = new MutationObserver((records) => {
+                    if (seenClasses.size >= maximumValues && seenIds.size >= maximumValues) {
+                        observer?.disconnect();
+                        observer = undefined;
+                        pending.clear();
+                        return;
+                    }
                     for (const record of records) {
                         for (const node of record.addedNodes) {
-                            if (node instanceof Element) pending.push(node);
-                            if (pending.length >= maximumPendingElements) break;
+                            if (node instanceof Element) pending.add(node);
+                            if (pending.size >= maximumPendingElements) break;
                         }
-                        if (record.type === 'attributes' && record.target instanceof Element) pending.push(record.target);
-                        if (pending.length >= maximumPendingElements) break;
+                        if (record.type === 'attributes' && record.target instanceof Element) pending.add(record.target);
+                        if (pending.size >= maximumPendingElements) break;
                     }
-                    if (pending.length > maximumPendingElements)
-                        pending.length = maximumPendingElements;
-                    if (timer === 0 && pending.length) timer = setTimeout(flush, 250);
+                    if (timer === 0 && pending.size > 0) timer = setTimeout(flush, 250);
                 });
                 observer.observe(document.documentElement, {
                     childList: true,

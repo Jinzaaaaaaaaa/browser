@@ -211,9 +211,18 @@ $distMb = [Math]::Round(((Get-ChildItem $dist -Recurse -File | Measure-Object Le
 
 # Refresh shortcuts
 $exePath = Join-Path $dist "SearchBrowser.exe"
-$icoPath = Join-Path $root "src\SearchBrowser\Assets\app.ico"
-$lnkPath = Join-Path $root "Search Browser.lnk"
+$xerIcoPath = Join-Path $root "src\SearchBrowser\Assets\xer.ico"
+$appIcoPath = Join-Path $root "src\SearchBrowser\Assets\app.ico"
+if ((Test-Path -LiteralPath $appIcoPath) -and (-not (Test-Path -LiteralPath $xerIcoPath) -or (Get-Item -LiteralPath $appIcoPath).LastWriteTimeUtc -gt (Get-Item -LiteralPath $xerIcoPath).LastWriteTimeUtc)) {
+    Copy-Item -LiteralPath $appIcoPath -Destination $xerIcoPath -Force
+}
+$icoPath = if (Test-Path -LiteralPath $xerIcoPath) { $xerIcoPath } else { $appIcoPath }
+$lnkPath = Join-Path $root "Xer.lnk"
+$legacyLnkPath = Join-Path $root "Search Browser.lnk"
 if ($CreateShortcuts) {
+    if (Test-Path -LiteralPath $legacyLnkPath) {
+        Remove-Item -LiteralPath $legacyLnkPath -Force -ErrorAction SilentlyContinue
+    }
     $wsh = New-Object -ComObject WScript.Shell
 
     # 1. Project root shortcut
@@ -221,18 +230,22 @@ if ($CreateShortcuts) {
     $shortcut.TargetPath = $exePath
     $shortcut.WorkingDirectory = $dist
     $shortcut.IconLocation = "$icoPath,0"
-    $shortcut.Description = "Search Browser for Windows"
+    $shortcut.Description = "Xer for Windows"
     $shortcut.Save()
 
     # 2. Windows Start Menu shortcut (enables searching in Windows Start menu like T3 Code)
     $startMenuDir = [System.IO.Path]::Combine($env:APPDATA, "Microsoft\Windows\Start Menu\Programs")
     if (Test-Path $startMenuDir) {
-        $startMenuLnk = Join-Path $startMenuDir "Search Browser.lnk"
+        $legacyStartMenuLnk = Join-Path $startMenuDir "Search Browser.lnk"
+        if (Test-Path -LiteralPath $legacyStartMenuLnk) {
+            Remove-Item -LiteralPath $legacyStartMenuLnk -Force -ErrorAction SilentlyContinue
+        }
+        $startMenuLnk = Join-Path $startMenuDir "Xer.lnk"
         $smShortcut = $wsh.CreateShortcut($startMenuLnk)
         $smShortcut.TargetPath = $exePath
         $smShortcut.WorkingDirectory = $dist
         $smShortcut.IconLocation = "$icoPath,0"
-        $smShortcut.Description = "Search Browser for Windows"
+        $smShortcut.Description = "Xer for Windows"
         $smShortcut.Save()
         Write-Host "Start Menu shortcut created: $startMenuLnk" -ForegroundColor Yellow
     }
@@ -245,22 +258,46 @@ if ($CreateShortcuts) {
 
     foreach ($d in $desktopDirs) {
         if (Test-Path $d) {
-            $desktopLnk = Join-Path $d "Search Browser.lnk"
+            $legacyDesktopLnk = Join-Path $d "Search Browser.lnk"
+            if (Test-Path -LiteralPath $legacyDesktopLnk) {
+                Remove-Item -LiteralPath $legacyDesktopLnk -Force -ErrorAction SilentlyContinue
+            }
+            $desktopLnk = Join-Path $d "Xer.lnk"
             $dtShortcut = $wsh.CreateShortcut($desktopLnk)
             $dtShortcut.TargetPath = $exePath
             $dtShortcut.WorkingDirectory = $dist
             $dtShortcut.IconLocation = "$icoPath,0"
-            $dtShortcut.Description = "Search Browser for Windows"
+            $dtShortcut.Description = "Xer for Windows"
             $dtShortcut.Save()
         }
     }
+
+    # Refresh existing pinned taskbar shortcut if present
+    $taskbarPin = [System.IO.Path]::Combine($env:APPDATA, "Microsoft\Internet Explorer\Quick Launch\User Pinned\TaskBar\Xer.lnk")
+    if (Test-Path -LiteralPath $taskbarPin) {
+        $tbShortcut = $wsh.CreateShortcut($taskbarPin)
+        $tbShortcut.TargetPath = $exePath
+        $tbShortcut.WorkingDirectory = $dist
+        $tbShortcut.IconLocation = "$icoPath,0"
+        $tbShortcut.Description = "Xer for Windows"
+        $tbShortcut.Save()
+    }
+
+    # Notify Windows Shell to refresh cached shortcut icons
+    try {
+        Add-Type -Namespace Win32 -Name ShellNotify -MemberDefinition '[System.Runtime.InteropServices.DllImport("shell32.dll")] public static extern void SHChangeNotify(int wEventId, int uFlags, System.IntPtr dwItem1, System.IntPtr dwItem2);' -ErrorAction SilentlyContinue
+        [Win32.ShellNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+        if (Get-Command ie4uinit.exe -ErrorAction SilentlyContinue) {
+            & ie4uinit.exe -show | Out-Null
+        }
+    } catch { }
 }
 
 # 4. Register HKCU App Paths for Win+R and Windows Search
 if ($RegisterAppPaths) {
     try {
         $appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths"
-        foreach ($cmdName in @("SearchBrowser.exe", "search.exe")) {
+        foreach ($cmdName in @("SearchBrowser.exe", "xer.exe", "search.exe")) {
             $keyPath = Join-Path $appPaths $cmdName
             if (-not (Test-Path $keyPath)) {
                 New-Item -Path $keyPath -Force | Out-Null
@@ -268,7 +305,7 @@ if ($RegisterAppPaths) {
             Set-ItemProperty -Path $keyPath -Name "(Default)" -Value $exePath
             Set-ItemProperty -Path $keyPath -Name "Path" -Value $dist
         }
-        Write-Host "Registered Windows App Paths for SearchBrowser.exe and search.exe" -ForegroundColor Yellow
+        Write-Host "Registered Windows App Paths for SearchBrowser.exe, xer.exe, and search.exe" -ForegroundColor Yellow
     } catch {
         Write-Host "Warning: Failed to register App Paths: $_" -ForegroundColor DarkYellow
     }

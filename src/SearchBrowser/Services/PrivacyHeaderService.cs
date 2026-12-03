@@ -17,8 +17,8 @@ public static class PrivacyHeaderService
         {
             var l when string.Equals(l, "None", StringComparison.OrdinalIgnoreCase) => CoreWebView2TrackingPreventionLevel.None,
             var l when string.Equals(l, "Basic", StringComparison.OrdinalIgnoreCase) => CoreWebView2TrackingPreventionLevel.Basic,
-            var l when string.Equals(l, "Balanced", StringComparison.OrdinalIgnoreCase) => CoreWebView2TrackingPreventionLevel.Balanced,
-            _ => CoreWebView2TrackingPreventionLevel.Strict
+            var l when string.Equals(l, "Strict", StringComparison.OrdinalIgnoreCase) => CoreWebView2TrackingPreventionLevel.Strict,
+            _ => CoreWebView2TrackingPreventionLevel.Balanced
         };
     }
 
@@ -27,8 +27,21 @@ public static class PrivacyHeaderService
         if (string.IsNullOrWhiteSpace(requestUri) || string.IsNullOrWhiteSpace(refererUri))
             return false;
 
-        if (!TryParseHttpUri(requestUri, out var reqUri) || !TryParseHttpUri(refererUri, out var refUri))
+        if (!TryParseHttpUri(requestUri, out var reqUri))
             return false;
+
+        return ShouldStripReferer(reqUri, refererUri, pageHost);
+    }
+
+    internal static bool ShouldStripReferer(Uri reqUri, string? refererUri, string? pageHost = null)
+    {
+        if (string.IsNullOrWhiteSpace(refererUri) ||
+            (!reqUri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+             !reqUri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase)) ||
+            !TryParseHttpUri(refererUri, out var refUri))
+        {
+            return false;
+        }
 
         var reqHost = reqUri.Host;
         var refHost = !string.IsNullOrWhiteSpace(refUri.Host) ? refUri.Host : pageHost;
@@ -48,7 +61,15 @@ public static class PrivacyHeaderService
     /// </summary>
     public static string? TrimCrossSiteRefererToOrigin(string? requestUri, string? refererUri, string? pageHost = null)
     {
-        if (!ShouldStripReferer(requestUri, refererUri, pageHost))
+        if (string.IsNullOrWhiteSpace(requestUri) || !TryParseHttpUri(requestUri, out var reqUri))
+            return null;
+
+        return TrimCrossSiteRefererToOrigin(reqUri, refererUri, pageHost);
+    }
+
+    internal static string? TrimCrossSiteRefererToOrigin(Uri reqUri, string? refererUri, string? pageHost = null)
+    {
+        if (!ShouldStripReferer(reqUri, refererUri, pageHost))
             return null;
 
         if (string.IsNullOrWhiteSpace(refererUri) || !TryParseHttpUri(refererUri, out var refUri))

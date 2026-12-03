@@ -95,7 +95,7 @@ public partial class NewTabView : UserControl
 
         _availableUpdate = release;
         var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new release" : release.LatestVersion;
-        UpdatePillText.Text = $"Search Browser {versionLabel} is available (current v{AppUpdateService.CurrentVersion})";
+        UpdatePillText.Text = $"Xer {versionLabel} is available (current v{AppUpdateService.CurrentVersion})";
         UpdatePillActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
             ? $"Install {versionLabel}"
             : "Open Release";

@@ -9,10 +9,12 @@ namespace SearchBrowser.Services;
 /// </summary>
 public static class DefaultBrowserService
 {
-    private const string AppName = "Search Browser";
+    private const string AppName = "Xer";
+    private const string LegacyAppName = "Search Browser";
     private const string HtmlProgId = "SearchBrowserHTML";
     private const string UrlProgId = "SearchBrowserURL";
-    private const string StartMenuClientKey = @"Software\Clients\StartMenuInternet\Search Browser";
+    private const string StartMenuClientKey = @"Software\Clients\StartMenuInternet\Xer";
+    private const string LegacyStartMenuClientKey = @"Software\Clients\StartMenuInternet\Search Browser";
     private const string RegisteredAppsKey = @"Software\RegisteredApplications";
 
     private static readonly string[] FileExtensions =
@@ -43,7 +45,7 @@ public static class DefaultBrowserService
         // File ProgId
         using (var htmlKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{HtmlProgId}"))
         {
-            htmlKey.SetValue(null, "Search Browser HTML Document");
+            htmlKey.SetValue(null, "Xer HTML Document");
             using var iconKey = htmlKey.CreateSubKey("DefaultIcon");
             iconKey.SetValue(null, resolvedIcon);
             using var cmdKey = htmlKey.CreateSubKey(@"shell\open\command");
@@ -53,7 +55,7 @@ public static class DefaultBrowserService
         // URL ProgId
         using (var urlKey = Registry.CurrentUser.CreateSubKey($@"Software\Classes\{UrlProgId}"))
         {
-            urlKey.SetValue(null, "Search Browser URL");
+            urlKey.SetValue(null, "Xer URL");
             urlKey.SetValue("URL Protocol", string.Empty);
             using var iconKey = urlKey.CreateSubKey("DefaultIcon");
             iconKey.SetValue(null, resolvedIcon);
@@ -84,11 +86,13 @@ public static class DefaultBrowserService
             urlAssoc.SetValue("https", UrlProgId);
         }
 
-        // Register in RegisteredApplications
+        // Register in RegisteredApplications and remove stale legacy registration if present
         using (var regApps = Registry.CurrentUser.CreateSubKey(RegisteredAppsKey))
         {
             regApps.SetValue(AppName, $@"{StartMenuClientKey}\Capabilities");
+            regApps.DeleteValue(LegacyAppName, throwOnMissingValue: false);
         }
+        try { Registry.CurrentUser.DeleteSubKeyTree(LegacyStartMenuClientKey, throwOnMissingSubKey: false); } catch { }
     }
 
     public static void UnregisterBrowser()
@@ -97,10 +101,12 @@ public static class DefaultBrowserService
         {
             using var regApps = Registry.CurrentUser.OpenSubKey(RegisteredAppsKey, writable: true);
             regApps?.DeleteValue(AppName, throwOnMissingValue: false);
+            regApps?.DeleteValue(LegacyAppName, throwOnMissingValue: false);
         }
         catch { }
 
         try { Registry.CurrentUser.DeleteSubKeyTree(StartMenuClientKey, throwOnMissingSubKey: false); } catch { }
+        try { Registry.CurrentUser.DeleteSubKeyTree(LegacyStartMenuClientKey, throwOnMissingSubKey: false); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{HtmlProgId}", throwOnMissingSubKey: false); } catch { }
         try { Registry.CurrentUser.DeleteSubKeyTree($@"Software\Classes\{UrlProgId}", throwOnMissingSubKey: false); } catch { }
     }

@@ -106,8 +106,8 @@ public sealed class PrivacyHardeningTests
     [InlineData("balanced", CoreWebView2TrackingPreventionLevel.Balanced)]
     [InlineData("Basic", CoreWebView2TrackingPreventionLevel.Basic)]
     [InlineData("none", CoreWebView2TrackingPreventionLevel.None)]
-    [InlineData("", CoreWebView2TrackingPreventionLevel.Strict)]
-    [InlineData(null, CoreWebView2TrackingPreventionLevel.Strict)]
+    [InlineData("", CoreWebView2TrackingPreventionLevel.Balanced)]
+    [InlineData(null, CoreWebView2TrackingPreventionLevel.Balanced)]
     public void ParseTrackingPreventionLevel_MapsExpectedLevels(string? raw, CoreWebView2TrackingPreventionLevel expected)
     {
         Assert.Equal(expected, PrivacyHeaderService.ParseTrackingPreventionLevel(raw));
@@ -317,7 +317,7 @@ public sealed class PrivacyHardeningTests
             var loaded = storage.LoadSettings();
 
             Assert.Equal("Google", loaded.SearchEngine);
-            Assert.Equal("Strict", loaded.TrackingPreventionLevel);
+            Assert.Equal("Balanced", loaded.TrackingPreventionLevel);
             Assert.True(loaded.SendGlobalPrivacyControl);
             Assert.True(loaded.SendDoNotTrack);
             Assert.True(loaded.StripCrossSiteReferer);

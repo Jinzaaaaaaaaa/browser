@@ -18,6 +18,7 @@ public sealed class TabMemoryRow
     public string Host { get; init; } = string.Empty;
     public string StatusLabel { get; init; } = string.Empty;
     public string RamLabel { get; init; } = string.Empty;
+    public string? RamTooltip { get; init; }
     public string SleepButtonLabel { get; init; } = "Sleep";
     public bool CanToggleSleep { get; init; }
 }
@@ -134,6 +135,17 @@ public partial class TaskManagerWindow : Window
 
             var pidWorkingSets = processRows.ToDictionary(p => p.Pid, p => p.WorkingSetBytes);
             var panes = _getPanes();
+            var pidTabCounts = new Dictionary<int, int>();
+            foreach (var tab in _activeSpace.Tabs)
+            {
+                if (panes.TryGetValue(tab.Id, out var pane) &&
+                    pane.FrameId is uint fid &&
+                    frameToPid.TryGetValue(fid, out int rPid))
+                {
+                    pidTabCounts[rPid] = pidTabCounts.GetValueOrDefault(rPid) + 1;
+                }
+            }
+
             var tabRows = new List<TabMemoryRow>();
 
             int sleepingCount = 0;
@@ -153,11 +165,18 @@ public partial class TaskManagerWindow : Window
                             : pane?.IsWebViewInitialized == true ? "Background" : "Unloaded";
 
                 string ramLabel = "0 MB";
+                string? ramTooltip = null;
                 if (pane?.FrameId is uint fid &&
                     frameToPid.TryGetValue(fid, out int rPid) &&
                     pidWorkingSets.TryGetValue(rPid, out long bytes))
                 {
-                    ramLabel = $"{bytes / (1024.0 * 1024.0):0.0} MB";
+                    int shareCount = pidTabCounts.GetValueOrDefault(rPid, 1);
+                    ramLabel = shareCount > 1
+                        ? $"{bytes / (1024.0 * 1024.0):0.0} MB *"
+                        : $"{bytes / (1024.0 * 1024.0):0.0} MB";
+                    ramTooltip = shareCount > 1
+                        ? $"Renderer PID {rPid} is shared across {shareCount} tabs in this Space (full process working set shown)."
+                        : $"Renderer PID {rPid} working set.";
                 }
                 else if (tab.IsNewTabPage || pane?.IsWebViewInitialized != true)
                 {
@@ -172,6 +191,7 @@ public partial class TaskManagerWindow : Window
                     Host = tab.DisplayHost,
                     StatusLabel = status,
                     RamLabel = ramLabel,
+                    RamTooltip = ramTooltip,
                     SleepButtonLabel = sleeping ? "Wake" : "Sleep",
                     CanToggleSleep = !tab.IsNewTabPage && !visible && pane?.IsWebViewInitialized == true
                 });

@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using SearchBrowser.Models;
 
 namespace SearchBrowser.Services;
 
@@ -11,6 +12,7 @@ public sealed class SiteDiagnosticsService
 {
     private const long MaxFileBytes = 2 * 1024 * 1024;
     private const int MaxPayloadLength = 32 * 1024;
+    private const int MaxRecentEntries = 200;
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -56,6 +58,8 @@ public sealed class SiteDiagnosticsService
     private readonly string _path;
     private readonly Func<bool> _isEnabled;
     private readonly object _writeLock = new();
+    private readonly object _memoryLock = new();
+    private readonly Queue<DiagnosticSummaryEntry> _recentEntries = new();
 
     public SiteDiagnosticsService(string path, Func<bool> isEnabled)
     {
@@ -63,7 +67,12 @@ public sealed class SiteDiagnosticsService
         _isEnabled = isEnabled;
     }
 
-    public void RecordBlockedRequest(string? pageHost, string? requestUri, string resourceType, string source)
+    public void RecordBlockedRequest(
+        string? pageHost,
+        string? requestUri,
+        string resourceType,
+        string source,
+        SiteShieldMode? shieldMode = null)
     {
         Write(new DiagnosticEntry(
             DateTimeOffset.UtcNow,
@@ -76,7 +85,87 @@ public sealed class SiteDiagnosticsService
             null,
             null,
             null,
-            null));
+            null,
+            shieldMode?.ToString()));
+    }
+
+    public void RecordAllowedRequest(
+        string? pageHost,
+        string? requestUri,
+        string resourceType,
+        string reason,
+        SiteShieldMode? shieldMode = null)
+    {
+        Write(new DiagnosticEntry(
+            DateTimeOffset.UtcNow,
+            "allowed-request",
+            SafeHost(pageHost),
+            SafeHost(requestUri),
+            SafeLabel(resourceType, 40),
+            SafeLabel(reason, 80),
+            null,
+            null,
+            null,
+            null,
+            null,
+            shieldMode?.ToString()));
+    }
+
+    public void RecordCompatibilityException(
+        string? pageHost,
+        string? requestUri,
+        string resourceType,
+        string ruleId,
+        CompatibilityCategory category,
+        SiteShieldMode shieldMode)
+    {
+        Write(new DiagnosticEntry(
+            DateTimeOffset.UtcNow,
+            "compatibility-exception",
+            SafeHost(pageHost),
+            SafeHost(requestUri),
+            SafeLabel(resourceType, 40),
+            SafeLabel(ruleId, 80),
+            null,
+            SafeLabel(category.ToString(), 32),
+            null,
+            null,
+            null,
+            shieldMode.ToString()));
+    }
+
+    public void RecordRecoverySignal(
+        string? pageHost,
+        string signalCategory,
+        SiteShieldMode currentMode,
+        SiteShieldMode recommendedMode)
+    {
+        Write(new DiagnosticEntry(
+            DateTimeOffset.UtcNow,
+            "shield-recovery",
+            SafeHost(pageHost),
+            null,
+            null,
+            SafeLabel(recommendedMode.ToString(), 32),
+            null,
+            SafeLabel(signalCategory, 64),
+            null,
+            null,
+            null,
+            currentMode.ToString()));
+    }
+
+    public IReadOnlyList<DiagnosticSummaryEntry> GetRecentEntries(string? pageHost = null, int maxCount = 30)
+    {
+        var hostFilter = SafeHost(pageHost);
+        lock (_memoryLock)
+        {
+            IEnumerable<DiagnosticSummaryEntry> query = _recentEntries;
+            if (!string.IsNullOrEmpty(hostFilter))
+                query = query.Where(e => string.Equals(e.PageHost, hostFilter, StringComparison.OrdinalIgnoreCase));
+
+            return query.Reverse().Take(Math.Clamp(maxCount, 1, MaxRecentEntries)).ToList();
+        }
     }
 
     public void RecordPopup(string? pageHost, string? targetUri)
@@ -215,6 +304,23 @@ public sealed class SiteDiagnosticsService
 
     private void Write(DiagnosticEntry entry)
     {
+        lock (_memoryLock)
+        {
+            if (_recentEntries.Count >= MaxRecentEntries)
+                _recentEntries.Dequeue();
+            _recentEntries.Enqueue(new DiagnosticSummaryEntry(
+                entry.TimestampUtc,
+                entry.Event,
+                entry.PageHost,
+                entry.RequestHost,
+                entry.ResourceType,
+                entry.Source,
+                entry.Category,
+                entry.ShieldMode,
+                entry.StatusCode,
+                entry.Error));
+        }
+
         if (!_isEnabled())
             return;
 
@@ -293,6 +399,18 @@ public sealed class SiteDiagnosticsService
         return "other";
     }
 
+    public sealed record DiagnosticSummaryEntry(
+        DateTimeOffset TimestampUtc,
+        string Event,
+        string? PageHost,
+        string? RequestHost,
+        string? ResourceType,
+        string? Source,
+        string? Category,
+        string? ShieldMode,
+        int? StatusCode,
+        string? Error);
+
     private sealed record DiagnosticEntry(
         DateTimeOffset TimestampUtc,
         string Event,
@@ -304,5 +422,6 @@ public sealed class SiteDiagnosticsService
         string? Category,
         int? LineNumber,
         int? StatusCode,
-        string? Error);
+        string? Error,
+        string? ShieldMode = null);
 }

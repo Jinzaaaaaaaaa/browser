@@ -147,7 +147,11 @@ public sealed class StorageService
             s != null &&
             string.Equals(s.Id, "fanboy-cookie", StringComparison.OrdinalIgnoreCase) &&
             string.Equals(s.Url?.Trim(), "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", StringComparison.OrdinalIgnoreCase)) == true;
-        bool needsSave = loaded == null || loaded.SearchSuggestionConsentVersion < 1 || loaded.FilterListCatalogVersion < 1 || hasLegacyFanboyCookieUrl;
+        bool needsSave = loaded == null ||
+                         loaded.SearchSuggestionConsentVersion < 1 ||
+                         loaded.FilterListCatalogVersion < 1 ||
+                         loaded.ShieldPolicyVersion < SiteShieldModeStore.CurrentMigrationVersion ||
+                         hasLegacyFanboyCookieUrl;
         loaded = NormalizeSettings(loaded);
 
         if (needsSave)
@@ -190,6 +194,7 @@ public sealed class StorageService
         loaded.SitePermissions = loaded.SitePermissions != null
             ? NormalizePermissions(loaded.SitePermissions)
             : new Dictionary<string, Dictionary<string, string>>(StringComparer.OrdinalIgnoreCase);
+        loaded.SiteFingerprintProtectionModes ??= new Dictionary<string, FingerprintProtectionMode>(StringComparer.OrdinalIgnoreCase);
 
         loaded.SiteSearchBangs = loaded.SiteSearchBangs?.Where(bang => bang != null).ToList() ?? [];
         if (loaded.SiteSearchBangs.Count == 0)
@@ -231,8 +236,8 @@ public sealed class StorageService
         {
             var l when string.Equals(l, "None", StringComparison.OrdinalIgnoreCase) => "None",
             var l when string.Equals(l, "Basic", StringComparison.OrdinalIgnoreCase) => "Basic",
-            var l when string.Equals(l, "Balanced", StringComparison.OrdinalIgnoreCase) => "Balanced",
-            _ => "Strict"
+            var l when string.Equals(l, "Strict", StringComparison.OrdinalIgnoreCase) => "Strict",
+            _ => "Balanced"
         };
         loaded.CustomDohTemplate ??= string.Empty;
         loaded.EnableAnimations = true;
@@ -248,6 +253,9 @@ public sealed class StorageService
             loaded.SpellCheckingEnabled = false;
             loaded.SpellCheckDefaultVersion = 1;
         }
+
+        SiteShieldModeStore.MigrateLegacySettings(loaded);
+        FingerprintProtectionModeStore.NormalizeSettings(loaded);
 
         return loaded;
     }

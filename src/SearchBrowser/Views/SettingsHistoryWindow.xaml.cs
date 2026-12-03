@@ -164,12 +164,14 @@ public partial class SettingsHistoryWindow : Window
         SiteDiagnosticsPathText.Text = $"Local log: {_app.Storage.SiteDiagnosticsPath}";
         TotalBlockedText.Text = $"{_app.Session.TotalAdsBlocked:N0} ads & trackers blocked";
 
+        SelectComboByText(FingerprintProtectionCombo, _app.Settings.FingerprintProtectionMode.ToString(), fallbackIndex: 0);
         SelectComboByText(TrackingPreventionCombo, _app.Settings.TrackingPreventionLevel, fallbackIndex: 0);
         SendGpcCheck.IsChecked = _app.Settings.SendGlobalPrivacyControl;
         SendDntCheck.IsChecked = _app.Settings.SendDoNotTrack;
         StripRefererCheck.IsChecked = _app.Settings.StripCrossSiteReferer;
         WebRtcProtectionCheck.IsChecked = _app.Settings.WebRtcIpLeakProtection;
         HardenChromiumCheck.IsChecked = _app.Settings.HardenChromiumFlags;
+        StreamFriendlyCaptureCheck.IsChecked = _app.Settings.StreamFriendlyVideoCapture;
         AutoUpdateFiltersCheck.IsChecked = _app.Settings.AutoUpdateFilterLists;
         RemoteFaviconsCheck.IsChecked = _app.Settings.EnableRemoteFavicons;
 
@@ -207,7 +209,7 @@ public partial class SettingsHistoryWindow : Window
         new() { Title = "Spell checking in web text fields", Subtitle = "Highlight misspelled words inside text inputs and rich editors across websites", Section = "General", SectionLabel = "General", Keywords = "spell check spelling underline typing facebook" },
         new() { Title = "Link Peek shortcut", Subtitle = "Hold modifier while clicking any link to preview in an overlay card", Section = "General", SectionLabel = "General", Keywords = "peek shift alt click preview" },
         new() { Title = "On startup & data", Subtitle = "Restore spaces and open tabs on launch, or open local data folder", Section = "General", SectionLabel = "General", Keywords = "startup restore session data folder" },
-        new() { Title = "Default browser", Subtitle = "Register or unregister Search Browser as Windows default HTTP/HTTPS handler", Section = "General", SectionLabel = "General", Keywords = "default browser windows register" },
+        new() { Title = "Default browser", Subtitle = "Register or unregister Xer as Windows default HTTP/HTTPS handler", Section = "General", SectionLabel = "General", Keywords = "default browser windows register xer" },
         new() { Title = "About & updates", Subtitle = "Check version, upstream repository updates, or rebuild from source", Section = "General", SectionLabel = "General", Keywords = "about version updates rebuild" },
         new() { Title = "Default search engine", Subtitle = "Choose Google, DuckDuckGo, Bing, Brave, Kagi, or a custom search template", Section = "Search", SectionLabel = "Search Engine", Keywords = "search engine google duckduckgo bing brave kagi custom" },
         new() { Title = "Live search suggestions", Subtitle = "Cookieless autocomplete while typing", Section = "Search", SectionLabel = "Search Engine", Keywords = "suggestions autocomplete search" },
@@ -618,7 +620,7 @@ public partial class SettingsHistoryWindow : Window
     {
         bool reg = DefaultBrowserService.IsRegistered();
         DefaultBrowserStatusText.Text = reg
-            ? "Search Browser is registered with Windows."
+            ? "Xer is registered with Windows."
             : "Not registered as a Windows browser handler yet.";
         UnregisterBrowserBtn.IsEnabled = reg;
     }
@@ -651,7 +653,7 @@ public partial class SettingsHistoryWindow : Window
     {
         var wv2Ver = AppUpdateService.GetWebView2RuntimeVersion();
         var mode = AppUpdateService.IsSlimBuild() ? "Slim (~2 MB)" : "Self-Contained";
-        AppVersionText.Text = $"Search Browser v{AppUpdateService.CurrentVersion} · .NET 10 · WebView2 {wv2Ver} · {mode}";
+        AppVersionText.Text = $"Xer v{AppUpdateService.CurrentVersion} · .NET 10 · WebView2 {wv2Ver} · {mode}";
         RebuildAppBtn.IsEnabled = AppUpdateService.FindBuildScriptPath() != null;
 
         var repo = AppUpdateService.GetConfiguredReleaseRepository();
@@ -706,8 +708,8 @@ public partial class SettingsHistoryWindow : Window
         {
             if (!SearchDialogWindow.Confirm(
                     this,
-                    "Rebuild Search Browser",
-                    "Search Browser needs to close before overwriting the dist\\ executable during rebuild. Close and rebuild now?",
+                    "Rebuild Xer",
+                    "Xer needs to close before overwriting the dist\\ executable during rebuild. Close and rebuild now?",
                     confirmLabel: "Close & Rebuild",
                     cancelLabel: "Cancel",
                     eyebrow: "REBUILD"))
@@ -1003,6 +1005,17 @@ public partial class SettingsHistoryWindow : Window
         SettingsUpdated?.Invoke(this, EventArgs.Empty);
     }
 
+    private void FingerprintProtectionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_initializing || FingerprintProtectionCombo.SelectedItem is not ComboBoxItem item ||
+            !Enum.TryParse<FingerprintProtectionMode>(item.Content?.ToString(), out var mode))
+            return;
+
+        _app.Settings.FingerprintProtectionMode = mode;
+        _app.Storage.SaveSettings(_app.Settings);
+        SettingsUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
     private void PrivacyHardening_Changed(object sender, RoutedEventArgs e)
     {
         if (_initializing) return;
@@ -1012,6 +1025,7 @@ public partial class SettingsHistoryWindow : Window
         _app.Settings.StripCrossSiteReferer = StripRefererCheck.IsChecked == true;
         _app.Settings.WebRtcIpLeakProtection = WebRtcProtectionCheck.IsChecked == true;
         _app.Settings.HardenChromiumFlags = HardenChromiumCheck.IsChecked == true;
+        _app.Settings.StreamFriendlyVideoCapture = StreamFriendlyCaptureCheck.IsChecked == true;
         _app.Settings.AutoUpdateFilterLists = AutoUpdateFiltersCheck.IsChecked == true;
         _app.Settings.ClearCookiesOnExit = ClearCookiesOnExitCheck.IsChecked == true;
         _app.Settings.ClearCacheOnExit = ClearCacheOnExitCheck.IsChecked == true;
@@ -1489,10 +1503,10 @@ public partial class SettingsHistoryWindow : Window
     {
         var dlg = new SaveFileDialog
         {
-            Title = "Export Search Browser Backup",
+            Title = "Export Xer Backup",
             Filter = "Encrypted Search Backup (*.searchbackup)|*.searchbackup",
             DefaultExt = ".searchbackup",
-            FileName = $"SearchBrowser_Backup_{DateTime.Now:yyyyMMdd}.searchbackup"
+            FileName = $"Xer_Backup_{DateTime.Now:yyyyMMdd}.searchbackup"
         };
         if (dlg.ShowDialog(this) != true)
             return;
@@ -1523,7 +1537,7 @@ public partial class SettingsHistoryWindow : Window
 
         var dlg = new OpenFileDialog
         {
-            Title = "Restore Search Browser Backup",
+            Title = "Restore Xer Backup",
             Filter = "Search Backup (*.searchbackup;*.json)|*.searchbackup;*.json"
         };
         if (dlg.ShowDialog(this) != true)
@@ -1702,7 +1716,7 @@ public partial class SettingsHistoryWindow : Window
             LoadSyncConfiguration();
             SyncStatusText.Text = rememberPassphrase
                 ? "Sync folder saved. Passphrase is protected for this Windows account."
-                : "Sync folder saved. Search Browser will ask for the passphrase each time.";
+                : "Sync folder saved. Xer will ask for the passphrase each time.";
         }
         catch (Exception ex)
         {

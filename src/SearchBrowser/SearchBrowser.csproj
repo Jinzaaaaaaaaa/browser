@@ -9,13 +9,14 @@
     <AssemblyName>SearchBrowser</AssemblyName>
     <RootNamespace>SearchBrowser</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.3</Version>
-    <Product>Search Browser</Product>
-    <Authors>Search Browser Contributors</Authors>
+    <Version>1.4.4</Version>
+    <Product>Xer</Product>
+    <Authors>Xer Contributors</Authors>
   </PropertyGroup>
 
   <ItemGroup>
     <Resource Include="Assets\app.ico" />
+    <Resource Include="Assets\logo.png" />
     <Resource Include="Assets\wallpaper-city.png" />
   </ItemGroup>
 

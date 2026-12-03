@@ -63,7 +63,7 @@ public partial class MainWindow : Window
         if (isInstalled)
         {
             var version = InstallerEngine.GetInstalledVersion();
-            TitleText.Text = "Update Search Browser";
+            TitleText.Text = "Update Xer";
             SubtitleText.Text = string.IsNullOrWhiteSpace(version)
                 ? "Downloads the newest release and updates your existing installation while keeping bookmarks and settings."
                 : $"Installed version {version}. Downloads the newest release while keeping bookmarks and settings.";
@@ -72,8 +72,8 @@ public partial class MainWindow : Window
         }
         else
         {
-            TitleText.Text = "Install Search Browser";
-            SubtitleText.Text = "Automatically downloads the latest Search Browser release and installs it for your Windows account.";
+            TitleText.Text = "Install Xer";
+            SubtitleText.Text = "Automatically downloads the latest Xer release and installs it for your Windows account.";
             PrimaryBtn.Content = "Download & Install";
             UninstallBtn.Visibility = Visibility.Collapsed;
         }
@@ -92,8 +92,8 @@ public partial class MainWindow : Window
     private void EnterUninstallConfirmationMode()
     {
         _state = SetupState.ConfirmUninstall;
-        TitleText.Text = "Uninstall Search Browser";
-        SubtitleText.Text = "Removes Search Browser and its shortcuts from your Windows account.";
+        TitleText.Text = "Uninstall Xer";
+        SubtitleText.Text = "Removes Xer and its shortcuts from your Windows account.";
         InstallOptionsPanel.Visibility = Visibility.Collapsed;
         UninstallOptionsPanel.Visibility = Visibility.Visible;
         ProgressPanel.Visibility = Visibility.Collapsed;
@@ -196,7 +196,7 @@ public partial class MainWindow : Window
 
             _state = SetupState.Completed;
             ProgressPanel.Visibility = Visibility.Collapsed;
-            StatusMessageText.Text = "Search Browser is installed and ready.";
+            StatusMessageText.Text = "Xer is installed and ready.";
             StatusMessageText.Visibility = Visibility.Visible;
             SecondaryBtn.Content = "Close";
             SecondaryBtn.IsEnabled = true;
@@ -246,8 +246,8 @@ public partial class MainWindow : Window
             _state = SetupState.Completed;
             ProgressPanel.Visibility = Visibility.Collapsed;
             StatusMessageText.Text = removeData
-                ? "Search Browser and local browsing data have been removed."
-                : "Search Browser has been removed. Your local Data folder was preserved.";
+                ? "Xer and local browsing data have been removed."
+                : "Xer has been removed. Your local Data folder was preserved.";
             StatusMessageText.Visibility = Visibility.Visible;
             SecondaryBtn.Visibility = Visibility.Collapsed;
             PrimaryBtn.Content = "Done";

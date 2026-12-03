@@ -191,7 +191,7 @@ public sealed class FilterListService
             Name = "EasyList Cookie List",
             Url = "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt",
             FileName = "fanboy-cookie.txt",
-            Enabled = true
+            Enabled = false
         },
         new()
         {

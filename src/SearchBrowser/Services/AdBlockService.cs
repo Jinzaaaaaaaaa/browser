@@ -2,6 +2,14 @@ using SearchBrowser.Models;
 
 namespace SearchBrowser.Services;
 
+public enum FilterBlockKind
+{
+    None = 0,
+    Ad = 1,
+    Tracker = 2,
+    Security = 3
+}
+
 /// <summary>
 /// Built-in network-layer ad and tracker blocker with allowlist and cosmetic element hiding.
 /// </summary>
@@ -198,10 +206,31 @@ public sealed class AdBlockService
 
     public static string GetBlockedScriptBody(string? requestUri)
     {
-        if (!string.IsNullOrEmpty(requestUri) &&
-            requestUri.Contains("adsbygoogle", StringComparison.OrdinalIgnoreCase))
+        if (!string.IsNullOrEmpty(requestUri) && Uri.TryCreate(requestUri, UriKind.Absolute, out var uri))
         {
-            return "(window.adsbygoogle=window.adsbygoogle||[]).loaded=true;";
+            var host = uri.Host;
+            var path = uri.AbsolutePath;
+            if (path.Contains("adsbygoogle", StringComparison.OrdinalIgnoreCase) ||
+                MatchesDomainOrSubdomain(host, "googlesyndication.com"))
+            {
+                return "(window.adsbygoogle=window.adsbygoogle||[]).loaded=true;window.adsbygoogle.push=function(){return 0;};";
+            }
+
+            if ((MatchesDomainOrSubdomain(host, "googletagmanager.com") && path.StartsWith("/gtag/js", StringComparison.OrdinalIgnoreCase)) ||
+                path.Equals("/gtag/js", StringComparison.OrdinalIgnoreCase))
+            {
+                return "window.dataLayer=window.dataLayer||[];window.gtag=window.gtag||function(){window.dataLayer.push(arguments);var o=arguments[2];if(o&&typeof o.event_callback==='function'){try{setTimeout(o.event_callback,0);}catch{}}};";
+            }
+
+            if (MatchesDomainOrSubdomain(host, "google-analytics.com") && path.StartsWith("/analytics.js", StringComparison.OrdinalIgnoreCase))
+            {
+                return "window.ga=window.ga||function(){var a=arguments;if(typeof a[0]==='function'){try{setTimeout(a[0],0);}catch{}}else{for(var i=1;i<a.length;i++){if(a[i]&&typeof a[i].hitCallback==='function'){try{setTimeout(a[i].hitCallback,0);}catch{}}}}(window.ga.q=window.ga.q||[]).push(a);};window.ga.l=+new Date();window.ga.getAll=window.ga.getAll||function(){return[];};window.ga.create=window.ga.create||function(){};";
+            }
+
+            if (MatchesDomainOrSubdomain(host, "connect.facebook.net") && path.Contains("fbevents.js", StringComparison.OrdinalIgnoreCase))
+            {
+                return "if(!window.fbq){var f=window.fbq=function(){f.callMethod?f.callMethod.apply(f,arguments):f.queue.push(arguments);};f.push=f;f.loaded=!0;f.version='2.0';f.queue=[];}";
+            }
         }
         return "/* blocked */";
     }
@@ -243,24 +272,29 @@ public sealed class AdBlockService
     public const string CookieBannerHideScript = """
         (() => {
             if (document.getElementById('__search_cookie_hide')) return;
+            const selectorList = '#onetrust-banner-sdk, #onetrust-consent-sdk, .qc-cmp2-container, #CybotCookiebotDialog, #cookie-law-info-bar, .cc-window, .fc-consent-root, #didomi-host, .osano-cm-window';
             const style = document.createElement('style');
             style.id = '__search_cookie_hide';
-            style.textContent = `
-                #onetrust-banner-sdk,
-                #onetrust-consent-sdk,
-                .qc-cmp2-container,
-                #CybotCookiebotDialog,
-                #cookie-law-info-bar,
-                .cc-window,
-                .fc-consent-root,
-                #didomi-host,
-                .osano-cm-window,
-                [id*="cookie-consent" i],
-                [class*="cookie-banner" i] {
-                    display: none !important;
-                }
-            `;
+            style.textContent = selectorList + ' { display: none !important; }';
             (document.head || document.documentElement).appendChild(style);
+
+            const unlockIfBannerLockedScroll = () => {
+                if (!document.getElementById('__search_cookie_hide')) return;
+                if (!document.querySelector(selectorList)) return;
+                const dialogs = document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"]');
+                for (const d of dialogs) {
+                    if (d.matches(selectorList) || d.closest(selectorList)) continue;
+                    const cs = getComputedStyle(d);
+                    if (cs.display !== 'none' && cs.visibility !== 'hidden' && d.getBoundingClientRect().height > 0) {
+                        return;
+                    }
+                }
+                const html = document.documentElement;
+                const body = document.body;
+                if (html && getComputedStyle(html).overflow === 'hidden') html.style.overflow = 'auto';
+                if (body && getComputedStyle(body).overflow === 'hidden') body.style.overflow = 'auto';
+            };
+            setTimeout(unlockIfBannerLockedScroll, 500);
         })();
         """;
 
@@ -342,51 +376,143 @@ public sealed class AdBlockService
         string? sourceUrl,
         string? requestMethod,
         out string blockSource,
-        out NativeNetworkMatch? nativeMatch)
+        out NativeNetworkMatch? nativeMatch,
+        Uri? parsedRequestUri = null,
+        EffectiveShieldPolicy? policy = null) =>
+        ShouldBlock(
+            requestUri,
+            pageHost,
+            isMainDocument,
+            settings,
+            resourceType,
+            sourceUrl,
+            requestMethod,
+            out blockSource,
+            out nativeMatch,
+            out _,
+            parsedRequestUri,
+            policy);
+
+    internal bool ShouldBlock(
+        string? requestUri,
+        string? pageHost,
+        bool isMainDocument,
+        AppSettings settings,
+        FilterResourceType resourceType,
+        string? sourceUrl,
+        string? requestMethod,
+        out string blockSource,
+        out NativeNetworkMatch? nativeMatch,
+        out FilterBlockKind blockKind,
+        Uri? parsedRequestUri = null,
+        EffectiveShieldPolicy? policy = null) =>
+        ShouldBlock(
+            requestUri,
+            pageHost,
+            isMainDocument,
+            settings,
+            resourceType,
+            sourceUrl,
+            requestMethod,
+            out blockSource,
+            out nativeMatch,
+            out blockKind,
+            out _,
+            parsedRequestUri,
+            policy);
+
+    internal bool ShouldBlock(
+        string? requestUri,
+        string? pageHost,
+        bool isMainDocument,
+        AppSettings settings,
+        FilterResourceType resourceType,
+        string? sourceUrl,
+        string? requestMethod,
+        out string blockSource,
+        out NativeNetworkMatch? nativeMatch,
+        out FilterBlockKind blockKind,
+        out string decisionReason,
+        Uri? parsedRequestUri = null,
+        EffectiveShieldPolicy? policy = null)
     {
         blockSource = string.Empty;
         nativeMatch = null;
-
-        if (!settings.AdBlockEnabled && !settings.TrackerBlockEnabled)
-            return false;
+        blockKind = FilterBlockKind.None;
+        decisionReason = "filter-no-match";
 
         if (string.IsNullOrWhiteSpace(requestUri))
+        {
+            decisionReason = "invalid-uri";
             return false;
+        }
 
-        if (!Uri.TryCreate(requestUri, UriKind.Absolute, out var uri))
+        var uri = parsedRequestUri;
+        if (uri == null && !Uri.TryCreate(requestUri, UriKind.Absolute, out uri))
+        {
+            decisionReason = "invalid-uri";
             return false;
+        }
 
         if (!uri.Scheme.Equals("http", StringComparison.OrdinalIgnoreCase) &&
             !uri.Scheme.Equals("https", StringComparison.OrdinalIgnoreCase) &&
             !uri.Scheme.Equals("ws", StringComparison.OrdinalIgnoreCase) &&
             !uri.Scheme.Equals("wss", StringComparison.OrdinalIgnoreCase))
         {
+            decisionReason = "unsupported-scheme";
+            return false;
+        }
+
+        var reqHost = uri.Host;
+        if (string.IsNullOrWhiteSpace(reqHost))
+        {
+            decisionReason = "missing-host";
+            return false;
+        }
+
+        // Custom user blocklist remains active as a core security/policy rule across all Shield modes.
+        if (MatchesAnyDomain(reqHost, settings.CustomBlockedDomains))
+        {
+            blockSource = "custom-domain";
+            blockKind = FilterBlockKind.Security;
+            decisionReason = "custom-domain-block";
+            return true;
+        }
+
+        var effectivePolicy = policy ?? ShieldPolicyResolver.Resolve(settings, pageHost, uri, resourceType, isMainDocument);
+        if (!effectivePolicy.EnableNetworkAdBlocking && !effectivePolicy.EnableTrackerBlocking)
+        {
+            decisionReason = "blocking-disabled";
+            return false;
+        }
+
+        if (effectivePolicy.AllowEssentialCompatibilityResource)
+        {
+            decisionReason = "essential-compatibility-resource";
             return false;
         }
 
         if (IsAllowlisted(pageHost, settings.AdBlockAllowlist))
-            return false;
-
-        var reqHost = uri.Host;
-        if (string.IsNullOrWhiteSpace(reqHost))
-            return false;
-
-        // Custom user blocklist
-        if (MatchesAnyDomain(reqHost, settings.CustomBlockedDomains))
         {
-            blockSource = "custom-domain";
-            return true;
+            decisionReason = "site-allowlist";
+            return false;
         }
 
         // Keep automatic ad and tracker rules off top-level navigation; explicit user blocks still apply.
         if (isMainDocument)
+        {
+            decisionReason = "top-level-document";
             return false;
+        }
 
         bool isThirdParty = !string.IsNullOrWhiteSpace(pageHost) && !IsSameSiteOrSubdomain(reqHost, pageHost);
         var pathAndQuery = uri.PathAndQuery;
 
         if (IsEssentialFirstPartyPlaybackRequest(reqHost, pathAndQuery, pageHost))
+        {
+            decisionReason = "essential-first-party-playback";
             return false;
+        }
 
         var compiled = _filterLists?.Compiled;
         var filterSourceUrl = GetFilterSourceUrl(sourceUrl, pageHost);
@@ -405,13 +531,19 @@ public sealed class AdBlockService
             if (filterMatch.ShouldBlock)
             {
                 blockSource = "filter-list-engine";
+                blockKind = ClassifyBlockedKind(reqHost, resourceType, isThirdParty);
+                decisionReason = "filter-list-block";
                 return true;
             }
             if (filterMatch.Exception)
+            {
+                decisionReason = "filter-list-exception";
                 return false;
+            }
         }
         else if (compiled != null && FilterListService.MatchesDomainHierarchy(reqHost, compiled.ExceptionDomains))
         {
+            decisionReason = "filter-domain-exception";
             return false;
         }
 
@@ -428,7 +560,10 @@ public sealed class AdBlockService
                 out bool pathException,
                 out pathBlock);
             if (pathException)
+            {
+                decisionReason = "filter-path-exception";
                 return false;
+            }
         }
 
         bool scopedBlock = false;
@@ -443,24 +578,33 @@ public sealed class AdBlockService
                 out bool scopedException,
                 out scopedBlock);
             if (scopedException)
+            {
+                decisionReason = "filter-scoped-exception";
                 return false;
+            }
         }
 
-        if (settings.AdBlockEnabled && FilterListService.MatchesDomainHierarchy(reqHost, AdDomains))
+        if (effectivePolicy.EnableNetworkAdBlocking && FilterListService.MatchesDomainHierarchy(reqHost, AdDomains))
         {
             blockSource = "built-in-ad-domain";
+            blockKind = FilterBlockKind.Ad;
+            decisionReason = "built-in-ad-domain";
             return true;
         }
 
-        if (settings.TrackerBlockEnabled && FilterListService.MatchesDomainHierarchy(reqHost, TrackerDomains))
+        if (effectivePolicy.EnableTrackerBlocking && FilterListService.MatchesDomainHierarchy(reqHost, TrackerDomains))
         {
             blockSource = "built-in-tracker-domain";
+            blockKind = FilterBlockKind.Tracker;
+            decisionReason = "built-in-tracker-domain";
             return true;
         }
 
-        if (MatchesFirstPartyAdPath(reqHost, pathAndQuery))
+        if (effectivePolicy.EnableNetworkAdBlocking && MatchesFirstPartyAdPath(reqHost, pathAndQuery))
         {
             blockSource = "built-in-ad-path";
+            blockKind = FilterBlockKind.Ad;
+            decisionReason = "built-in-ad-path";
             return true;
         }
 
@@ -469,29 +613,37 @@ public sealed class AdBlockService
             if (FilterListService.MatchesDomainHierarchy(reqHost, compiled.BlockedDomains))
             {
                 blockSource = "filter-list-domain";
+                blockKind = ClassifyBlockedKind(reqHost, resourceType, isThirdParty);
+                decisionReason = "filter-list-domain";
                 return true;
             }
 
             if (isThirdParty && FilterListService.MatchesDomainHierarchy(reqHost, compiled.ThirdPartyBlockedDomains))
             {
                 blockSource = "filter-list-third-party-domain";
+                blockKind = FilterBlockKind.Tracker;
+                decisionReason = "filter-list-third-party-domain";
                 return true;
             }
 
             if (pathBlock)
             {
                 blockSource = "filter-list-domain-path";
+                blockKind = FilterBlockKind.Ad;
+                decisionReason = "filter-list-domain-path";
                 return true;
             }
 
             if (scopedBlock)
             {
                 blockSource = "filter-list-scoped";
+                blockKind = ClassifyBlockedKind(reqHost, resourceType, isThirdParty);
+                decisionReason = "filter-list-scoped";
                 return true;
             }
         }
 
-        // Third-party path heuristics (skip passive media/image/font/stylesheet assets for smooth scroll)
+        // Third-party path heuristics (disabled in Compatible mode; skip passive assets)
         bool scanPathPatterns = resourceType is
             FilterResourceType.Script or
             FilterResourceType.XmlHttpRequest or
@@ -501,13 +653,17 @@ public sealed class AdBlockService
             FilterResourceType.Other or
             FilterResourceType.All;
 
-        if ((settings.AdBlockEnabled || settings.TrackerBlockEnabled) && isThirdParty && scanPathPatterns)
+        if (effectivePolicy.EnableHeuristics && isThirdParty && scanPathPatterns)
         {
             foreach (var hint in ThirdPartyAdPathHints)
             {
                 if (pathAndQuery.Contains(hint, StringComparison.OrdinalIgnoreCase))
                 {
                     blockSource = "heuristic-third-party-path";
+                    blockKind = hint.Contains("pixel", StringComparison.OrdinalIgnoreCase) || hint.Contains("gtag", StringComparison.OrdinalIgnoreCase) || hint.Contains("fbevents", StringComparison.OrdinalIgnoreCase)
+                        ? FilterBlockKind.Tracker
+                        : FilterBlockKind.Ad;
+                    decisionReason = "heuristic-third-party-path";
                     return true;
                 }
             }
@@ -519,13 +675,32 @@ public sealed class AdBlockService
                     if (pathAndQuery.Contains(pattern, StringComparison.OrdinalIgnoreCase))
                     {
                         blockSource = "filter-list-third-party-path";
+                        blockKind = FilterBlockKind.Ad;
+                        decisionReason = "filter-list-third-party-path";
                         return true;
                     }
                 }
             }
         }
 
+        decisionReason = hasNativeFilterEngine ? "filter-engine-no-match" : "fallback-no-match";
         return false;
+    }
+
+    private static FilterBlockKind ClassifyBlockedKind(string reqHost, FilterResourceType resourceType, bool isThirdParty)
+    {
+        if (FilterListService.MatchesDomainHierarchy(reqHost, TrackerDomains) ||
+            resourceType is FilterResourceType.Ping)
+        {
+            return FilterBlockKind.Tracker;
+        }
+
+        if (FilterListService.MatchesDomainHierarchy(reqHost, AdDomains))
+            return FilterBlockKind.Ad;
+
+        return isThirdParty && resourceType is FilterResourceType.XmlHttpRequest or FilterResourceType.Fetch
+            ? FilterBlockKind.Tracker
+            : FilterBlockKind.Ad;
     }
 
     private static string GetFilterSourceUrl(string? sourceUrl, string? pageHost)

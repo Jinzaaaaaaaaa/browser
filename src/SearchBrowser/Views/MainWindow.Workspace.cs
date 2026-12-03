@@ -210,9 +210,10 @@ public partial class MainWindow : Window
 
         if (tabChanged)
         {
+            CloseTransientStageOverlays();
             if (TopOmniboxPopup.IsOpen)
                 TopOmniboxPopup.IsOpen = false;
-            _omniboxSuggestCts?.Cancel();
+            CancelOmniboxSuggestions();
             if (TopOmniboxSuggestionsList.ItemsSource != null)
                 TopOmniboxSuggestionsList.ItemsSource = null;
 
@@ -340,11 +341,13 @@ public partial class MainWindow : Window
                     Grid.SetRowSpan(p, 1);
                     Grid.SetColumnSpan(p, 1);
                     p.Visibility = Visibility.Visible;
+                    p.SetMemoryUsageTarget(lowMemory: false);
                     p.SetSplitChrome(false, false);
                 }
                 else
                 {
                     kvp.Value.Visibility = Visibility.Collapsed;
+                    kvp.Value.SetMemoryUsageTarget(lowMemory: !kvp.Value.Tab.IsPlayingAudio);
                 }
             }
             return;
@@ -419,6 +422,8 @@ public partial class MainWindow : Window
         }
 
         UpdateSplitHeaders();
+        foreach (var pane in _panesByTabId.Values)
+            pane.SetMemoryUsageTarget(lowMemory: pane.Visibility != Visibility.Visible && !pane.Tab.IsPlayingAudio);
         SplitCountText.Text = showSplitHeaders ? visiblePanes.Count.ToString() : string.Empty;
     }
 
@@ -561,7 +566,7 @@ public partial class MainWindow : Window
             _isUpdatingOmniboxFromTab = false;
         }
 
-        Title = _activeTab.IsNewTabPage ? "Search" : $"{_activeTab.Title} — Search";
+        Title = _activeTab.IsNewTabPage ? "Xer" : $"{_activeTab.Title} — Xer";
 
         int zoomPct = (int)Math.Round(_activeTab.ZoomFactor * 100);
         TopZoomText.Text = $"{zoomPct}%";
@@ -569,7 +574,11 @@ public partial class MainWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        LoadingDot.Visibility = _activeTab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
+        var loadingVis = (_activeTab.IsLoading && !TopOmniboxInput.IsKeyboardFocused)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (LoadingDot.Visibility != loadingVis)
+            LoadingDot.Visibility = loadingVis;
         UpdateStageLoadingAnimation(_activeTab.IsLoading);
 
         SideBackBtn.IsEnabled = _activeTab.CanGoBack;
@@ -587,14 +596,24 @@ public partial class MainWindow : Window
         ReaderBtn.Visibility = Visibility.Visible;
 
         ShieldCountText.Text = _activeTab.BlockedCount > 0 ? _activeTab.BlockedCount.ToString() : string.Empty;
+        var shieldMode = _activeTab.IsNewTabPage
+            ? _app.Settings.DefaultShieldMode
+            : SiteShieldModeStore.GetMode(_app.Settings, _activeTab.DisplayHost);
+        _activeTab.ActiveShieldMode = shieldMode;
         bool shieldActive = (_app.Settings.AdBlockEnabled || _app.Settings.TrackerBlockEnabled) &&
-                            (_activeTab.IsNewTabPage || !AdBlockService.IsAllowlisted(_activeTab.DisplayHost, _app.Settings.AdBlockAllowlist));
+                            (_activeTab.IsNewTabPage || shieldMode != SiteShieldMode.Off);
         ShieldFillPath.Visibility = shieldActive ? Visibility.Visible : Visibility.Collapsed;
         ShieldBtn.Opacity = shieldActive ? 1.0 : 0.5;
-        ShieldBtn.SetResourceReference(ForegroundProperty, shieldActive ? "TextPrimaryBrush" : "TextSecondaryBrush");
-        ShieldBtn.ToolTip = shieldActive
-            ? $"Ad & Tracker Shield: Active ({_activeTab.BlockedCount} blocked) — Click to pause on this site"
-            : "Ad & Tracker Shield: Off for this site — Click to enable";
+        ShieldBtn.SetResourceReference(
+            ForegroundProperty,
+            _activeTab.SuggestedRecoveryMode.HasValue
+                ? "FocusRingBrush"
+                : (shieldActive ? "TextPrimaryBrush" : "TextSecondaryBrush"));
+        ShieldBtn.ToolTip = _activeTab.SuggestedRecoveryMode.HasValue
+            ? $"Adaptive Shield ({shieldMode}): Page issue detected — Click to switch to Compatible"
+            : shieldActive
+                ? $"Adaptive Shield: {shieldMode} ({_activeTab.AdsBlockedCount} ads, {_activeTab.TrackersBlockedCount} trackers) — Click for options"
+                : "Adaptive Shield: Off for this site — Click for options";
 
         ReaderBtn.Opacity = _activeTab.IsReadingMode ? 1.0 : 0.78;
         if (_activeTab.IsReadingMode)
@@ -802,12 +821,18 @@ public partial class MainWindow : Window
         }
         else
         {
-            TopOmniboxBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
-            TopOmniboxBorder.Width = double.NaN;
-            TopOmniboxBorder.MinWidth = 240;
-            TopOmniboxBorder.MaxWidth = double.PositiveInfinity;
-            TopToolbarLeftCol.Width = GridLength.Auto;
-            TopToolbarRightCol.Width = GridLength.Auto;
+            if (TopOmniboxBorder.HorizontalAlignment != HorizontalAlignment.Stretch)
+                TopOmniboxBorder.HorizontalAlignment = HorizontalAlignment.Stretch;
+            if (!double.IsNaN(TopOmniboxBorder.Width))
+                TopOmniboxBorder.Width = double.NaN;
+            if (TopOmniboxBorder.MinWidth != 240)
+                TopOmniboxBorder.MinWidth = 240;
+            if (!double.IsPositiveInfinity(TopOmniboxBorder.MaxWidth))
+                TopOmniboxBorder.MaxWidth = double.PositiveInfinity;
+            if (TopToolbarLeftCol.Width != GridLength.Auto)
+                TopToolbarLeftCol.Width = GridLength.Auto;
+            if (TopToolbarRightCol.Width != GridLength.Auto)
+                TopToolbarRightCol.Width = GridLength.Auto;
         }
 
         if (animate && centerChanged && MotionSettings.IsMotionEnabled())

@@ -71,7 +71,6 @@ public partial class MainWindow : Window
                     : TopOmniboxInput.Text + initialText;
                 if (TopOmniboxInput.Text != nextText)
                     TopOmniboxInput.Text = nextText;
-                TopOmniboxInput.CaretIndex = TopOmniboxInput.Text.Length;
             }
             else if (_activeTab != null && !_activeTab.IsNewTabPage)
             {
@@ -102,7 +101,21 @@ public partial class MainWindow : Window
 
         if (!TopOmniboxInput.IsKeyboardFocused)
         {
-            TopOmniboxInput.Focus();
+            _suppressSelectAllOnFocus = initialText != null;
+            try
+            {
+                TopOmniboxInput.Focus();
+            }
+            finally
+            {
+                _suppressSelectAllOnFocus = false;
+            }
+        }
+
+        if (initialText != null)
+        {
+            TopOmniboxInput.CaretIndex = TopOmniboxInput.Text.Length;
+            TopOmniboxInput.SelectionLength = 0;
         }
 
         if (!string.IsNullOrWhiteSpace(TopOmniboxInput.Text))
@@ -119,20 +132,29 @@ public partial class MainWindow : Window
             try
             {
                 TopOmniboxInput.Text = _activeTab.Url;
-                TopOmniboxInput.SelectAll();
+                if (!_suppressSelectAllOnFocus)
+                    TopOmniboxInput.SelectAll();
             }
             finally
             {
                 _isUpdatingOmniboxFromTab = false;
             }
         }
-        else
+        else if (!_suppressSelectAllOnFocus)
         {
             TopOmniboxInput.SelectAll();
         }
 
-        TopOmniboxPlaceholder.Visibility = string.IsNullOrEmpty(TopOmniboxInput.Text) ? Visibility.Visible : Visibility.Collapsed;
-        TopOmniboxClearBtn.Visibility = string.IsNullOrEmpty(TopOmniboxInput.Text) ? Visibility.Collapsed : Visibility.Visible;
+        if (LoadingDot.Visibility != Visibility.Collapsed)
+            LoadingDot.Visibility = Visibility.Collapsed;
+
+        var placeholderVis = string.IsNullOrEmpty(TopOmniboxInput.Text) ? Visibility.Visible : Visibility.Collapsed;
+        if (TopOmniboxPlaceholder.Visibility != placeholderVis)
+            TopOmniboxPlaceholder.Visibility = placeholderVis;
+
+        var clearVis = string.IsNullOrEmpty(TopOmniboxInput.Text) ? Visibility.Collapsed : Visibility.Visible;
+        if (TopOmniboxClearBtn.Visibility != clearVis)
+            TopOmniboxClearBtn.Visibility = clearVis;
 
         if (!string.IsNullOrWhiteSpace(TopOmniboxInput.Text))
         {
@@ -151,10 +173,16 @@ public partial class MainWindow : Window
         if (!isFocusInPopup)
         {
             TopOmniboxPopup.IsOpen = false;
-            _omniboxSuggestCts?.Cancel();
+            CancelOmniboxSuggestions();
             TopOmniboxClearBtn.Visibility = Visibility.Collapsed;
             UpdateActiveTabChrome();
         }
+    }
+
+    private void CancelOmniboxSuggestions()
+    {
+        _omniboxQueryGeneration++;
+        _omniboxSuggestCts?.Cancel();
     }
 
     private AutofillMatch? FindBestAutofillCandidate(string query) =>
@@ -168,21 +196,33 @@ public partial class MainWindow : Window
 
     private void TopOmniboxInput_TextChanged(object sender, TextChangedEventArgs e)
     {
-        if (_isUpdatingOmniboxFromTab || _isAutofilling)
+        bool hasText = !string.IsNullOrEmpty(TopOmniboxInput.Text);
+        var placeholderVis = hasText ? Visibility.Collapsed : Visibility.Visible;
+        if (TopOmniboxPlaceholder.Visibility != placeholderVis)
+            TopOmniboxPlaceholder.Visibility = placeholderVis;
+
+        if (_isUpdatingOmniboxFromTab)
         {
-            TopOmniboxPlaceholder.Visibility = string.IsNullOrEmpty(TopOmniboxInput.Text) ? Visibility.Visible : Visibility.Collapsed;
-            TopOmniboxClearBtn.Visibility = Visibility.Collapsed;
+            if (TopOmniboxClearBtn.Visibility != Visibility.Collapsed)
+                TopOmniboxClearBtn.Visibility = Visibility.Collapsed;
             return;
         }
 
-        bool hasText = !string.IsNullOrEmpty(TopOmniboxInput.Text);
-        TopOmniboxPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
-        TopOmniboxClearBtn.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
+        var clearVis = hasText && TopOmniboxInput.IsKeyboardFocused ? Visibility.Visible : Visibility.Collapsed;
+        if (TopOmniboxClearBtn.Visibility != clearVis)
+            TopOmniboxClearBtn.Visibility = clearVis;
+
+        if (_isAutofilling)
+            return;
+
+        if (LoadingDot.Visibility != Visibility.Collapsed)
+            LoadingDot.Visibility = Visibility.Collapsed;
 
         if (!hasText)
         {
-            _omniboxSuggestCts?.Cancel();
-            TopOmniboxPopup.IsOpen = false;
+            CancelOmniboxSuggestions();
+            if (TopOmniboxPopup.IsOpen)
+                TopOmniboxPopup.IsOpen = false;
             TopOmniboxSuggestionsList.ItemsSource = null;
             return;
         }
@@ -206,17 +246,17 @@ public partial class MainWindow : Window
             match = FindBestAutofillCandidate(typed.Trim());
         }
 
-        RebuildOmniboxSuggestions(typed, match);
-
         if (match != null &&
             match.CompletionText.StartsWith(typed, StringComparison.OrdinalIgnoreCase) &&
             match.CompletionText.Length > typed.Length)
         {
             var suffix = match.CompletionText[typed.Length..];
+            var nextText = typed + suffix;
             _isAutofilling = true;
             try
             {
-                TopOmniboxInput.Text = typed + suffix;
+                if (!string.Equals(TopOmniboxInput.Text, nextText, StringComparison.Ordinal))
+                    TopOmniboxInput.Text = nextText;
                 TopOmniboxInput.Select(typed.Length, suffix.Length);
             }
             finally
@@ -224,6 +264,8 @@ public partial class MainWindow : Window
                 _isAutofilling = false;
             }
         }
+
+        RebuildOmniboxSuggestions(typed, match);
     }
 
     private void TopOmniboxInput_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -232,7 +274,7 @@ public partial class MainWindow : Window
         {
             case Key.Escape:
                 TopOmniboxPopup.IsOpen = false;
-                _omniboxSuggestCts?.Cancel();
+                CancelOmniboxSuggestions();
                 UpdateActiveTabChrome();
                 ActivePane()?.FocusContent();
                 e.Handled = true;
@@ -243,7 +285,7 @@ public partial class MainWindow : Window
                     TopOmniboxInput.SelectionStart + TopOmniboxInput.SelectionLength == TopOmniboxInput.Text.Length)
                 {
                     int start = TopOmniboxInput.SelectionStart;
-                    _suppressAutofill = true;
+                    _suppressAutofill = false;
                     _isAutofilling = true;
                     try
                     {
@@ -339,7 +381,7 @@ public partial class MainWindow : Window
                 }
 
                 TopOmniboxPopup.IsOpen = false;
-                _omniboxSuggestCts?.Cancel();
+                CancelOmniboxSuggestions();
 
                 if (!string.IsNullOrWhiteSpace(targetUrl))
                 {
@@ -353,7 +395,7 @@ public partial class MainWindow : Window
     {
         if (TopOmniboxSuggestionsList.SelectedItem is OmniboxSuggestionItem item)
         {
-            _suppressAutofill = true;
+            _suppressAutofill = false;
             _isAutofilling = true;
             try
             {
@@ -370,9 +412,9 @@ public partial class MainWindow : Window
 
     private void TopOmniboxClearBtn_Click(object sender, RoutedEventArgs e)
     {
-        _suppressAutofill = true;
+        _suppressAutofill = false;
         TopOmniboxInput.Text = string.Empty;
-        _omniboxSuggestCts?.Cancel();
+        CancelOmniboxSuggestions();
         TopOmniboxPopup.IsOpen = false;
         TopOmniboxSuggestionsList.ItemsSource = null;
         TopOmniboxPlaceholder.Visibility = Visibility.Visible;
@@ -476,14 +518,15 @@ public partial class MainWindow : Window
 
     private void TopOmniboxPopup_Closed(object? sender, EventArgs e)
     {
-        TopOmniboxBorder.CornerRadius = new CornerRadius(10);
-        TopOmniboxBorder.BorderThickness = new Thickness(1);
-        TopOmniboxBorder.Padding = new Thickness(8, 0, 6, 0);
+        TopOmniboxBorder.ClearValue(Border.CornerRadiusProperty);
+        TopOmniboxBorder.ClearValue(Border.BorderThicknessProperty);
+        TopOmniboxBorder.ClearValue(Border.PaddingProperty);
     }
 
     private void RebuildOmniboxSuggestions(string rawQuery, AutofillMatch? topAutofillMatch = null)
     {
-        _omniboxSuggestCts?.Cancel();
+        CancelOmniboxSuggestions();
+        long queryGeneration = _omniboxQueryGeneration;
 
         if (string.IsNullOrWhiteSpace(rawQuery))
         {
@@ -515,7 +558,7 @@ public partial class MainWindow : Window
                 CanRemove = topAutofillMatch.FromHistory
             });
             seenTitles.Add(topAutofillMatch.DisplayTitle);
-            seenUrls.Add(topAutofillMatch.TargetUrl);
+            seenUrls.Add(SearchSuggestionService.CanonicalizeUrlForDeduplication(topAutofillMatch.TargetUrl));
         }
 
         // 2. Add Search Engine or Direct URL action
@@ -533,7 +576,7 @@ public partial class MainWindow : Window
         if (seenTitles.Add(primaryAction.Title))
         {
             items.Add(primaryAction);
-            seenUrls.Add(primaryAction.TargetUrl);
+            seenUrls.Add(SearchSuggestionService.CanonicalizeUrlForDeduplication(primaryAction.TargetUrl));
         }
         else if (topAutofillMatch != null)
         {
@@ -561,9 +604,10 @@ public partial class MainWindow : Window
         {
             var cleanT = SearchSuggestionService.CleanSuggestionTitle(string.IsNullOrWhiteSpace(tab.Title) ? tab.DisplayHost : tab.Title);
             var cleanSub = SearchSuggestionService.CleanDisplayUrl(tab.Url);
-            if (!seenUrls.Contains(tab.Url) && seenTitles.Add(cleanT))
+            var canonicalTabUrl = SearchSuggestionService.CanonicalizeUrlForDeduplication(tab.Url);
+            if (!seenUrls.Contains(canonicalTabUrl) && seenTitles.Add(cleanT))
             {
-                seenUrls.Add(tab.Url);
+                seenUrls.Add(canonicalTabUrl);
                 items.Add(new OmniboxSuggestionItem
                 {
                     Icon = tab.IsPinned ? "\uE735" : "\uE7C3",
@@ -586,9 +630,10 @@ public partial class MainWindow : Window
         {
             var cleanT = SearchSuggestionService.CleanSuggestionTitle(string.IsNullOrWhiteSpace(bm.Title) ? bm.Url : bm.Title);
             var cleanSub = SearchSuggestionService.CleanDisplayUrl(bm.Url);
-            if (!seenUrls.Contains(bm.Url) && seenTitles.Add(cleanT))
+            var canonicalBmUrl = SearchSuggestionService.CanonicalizeUrlForDeduplication(bm.Url);
+            if (!seenUrls.Contains(canonicalBmUrl) && seenTitles.Add(cleanT))
             {
-                seenUrls.Add(bm.Url);
+                seenUrls.Add(canonicalBmUrl);
                 items.Add(new OmniboxSuggestionItem
                 {
                     Icon = "\uE734",
@@ -619,11 +664,12 @@ public partial class MainWindow : Window
 
                 var cleanT = SearchSuggestionService.CleanSuggestionTitle(string.IsNullOrWhiteSpace(h.Title) ? h.Url : h.Title);
                 var cleanSub = SearchSuggestionService.CleanDisplayUrl(h.Url);
+                var canonicalHistoryUrl = SearchSuggestionService.CanonicalizeUrlForDeduplication(h.Url);
 
-                if (seenUrls.Contains(h.Url) || !seenTitles.Add(cleanT))
+                if (seenUrls.Contains(canonicalHistoryUrl) || !seenTitles.Add(cleanT))
                     continue;
 
-                seenUrls.Add(h.Url);
+                seenUrls.Add(canonicalHistoryUrl);
                 items.Add(new OmniboxSuggestionItem
                 {
                     Icon = "\uE81C",
@@ -653,20 +699,20 @@ public partial class MainWindow : Window
         {
             var cts = new CancellationTokenSource();
             _omniboxSuggestCts = cts;
-            _ = FetchRemoteOmniboxSuggestionsAsync(query, items, cts.Token);
+            _ = FetchRemoteOmniboxSuggestionsAsync(query, queryGeneration, items, cts.Token);
         }
     }
 
-    private async Task FetchRemoteOmniboxSuggestionsAsync(string query, List<OmniboxSuggestionItem> baseItems, CancellationToken ct)
+    private async Task FetchRemoteOmniboxSuggestionsAsync(string query, long generation, List<OmniboxSuggestionItem> baseItems, CancellationToken ct)
     {
         try
         {
             await Task.Delay(150, ct);
-            if (ct.IsCancellationRequested || _isClosing)
+            if (ct.IsCancellationRequested || _isClosing || generation != _omniboxQueryGeneration)
                 return;
 
             var suggestions = await SearchSuggestionService.FetchSuggestionsAsync(query, _app.Settings, ct, isPrivate: _isPrivate);
-            if (ct.IsCancellationRequested || _isClosing || suggestions.Count == 0)
+            if (ct.IsCancellationRequested || _isClosing || generation != _omniboxQueryGeneration || suggestions.Count == 0)
                 return;
 
             if (!string.Equals(TopOmniboxInput.Text.Trim(), query, StringComparison.Ordinal))
@@ -711,7 +757,7 @@ public partial class MainWindow : Window
     private void ExecuteOmniboxNavigation(string? explicitUrl = null)
     {
         TopOmniboxPopup.IsOpen = false;
-        _omniboxSuggestCts?.Cancel();
+        CancelOmniboxSuggestions();
 
         var input = explicitUrl ?? TopOmniboxInput.Text;
         if (string.IsNullOrWhiteSpace(input))

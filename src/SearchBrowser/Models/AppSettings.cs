@@ -46,18 +46,27 @@ public sealed class AppSettings
     public bool StripTrackingParams { get; set; } = true;
     public bool HttpsOnlyMode { get; set; } = true;
     public List<string> HttpAllowlist { get; set; } = [];
-    public bool BlockCookieBanners { get; set; } = true;
+    public bool BlockCookieBanners { get; set; } = false;
+    public bool AdaptiveShieldEnabled { get; set; } = true;
+    public SiteShieldMode DefaultShieldMode { get; set; } = SiteShieldMode.Standard;
+    public bool AllowDestructiveDomRemoval { get; set; } = false;
+    public Dictionary<string, SiteShieldMode> SiteShieldModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public FingerprintProtectionMode FingerprintProtectionMode { get; set; } = FingerprintProtectionMode.Disabled;
+    public Dictionary<string, FingerprintProtectionMode> SiteFingerprintProtectionModes { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, bool> SiteCookieBannerOverrides { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public int ShieldPolicyVersion { get; set; } = 0;
     public Dictionary<string, Dictionary<string, string>> SitePermissions { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool MemorySaverEnabled { get; set; } = true;
     public int TabSleepMinutes { get; set; } = 10;
 
     // Network & Tracking Hardening
-    public string TrackingPreventionLevel { get; set; } = "Strict";
+    public string TrackingPreventionLevel { get; set; } = "Balanced";
     public bool SendGlobalPrivacyControl { get; set; } = true;
     public bool SendDoNotTrack { get; set; } = true;
     public bool StripCrossSiteReferer { get; set; } = true;
     public bool WebRtcIpLeakProtection { get; set; } = true;
     public bool HardenChromiumFlags { get; set; } = true;
+    public bool StreamFriendlyVideoCapture { get; set; } = false;
     public string CustomDohTemplate { get; set; } = string.Empty;
     public bool ClearCookiesOnExit { get; set; } = false;
     public bool ClearCacheOnExit { get; set; } = false;

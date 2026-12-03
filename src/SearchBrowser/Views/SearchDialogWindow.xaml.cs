@@ -83,7 +83,7 @@ public partial class SearchDialogWindow : Window
         Window? owner,
         string title,
         string message,
-        string eyebrow = "SEARCH BROWSER",
+        string eyebrow = "XER",
         string iconGlyph = "\uE946",
         string buttonLabel = "OK",
         string? origin = null)
@@ -124,7 +124,7 @@ public partial class SearchDialogWindow : Window
         string primaryLabel,
         string secondaryLabel,
         string tertiaryLabel = "Cancel",
-        string eyebrow = "SEARCH BROWSER",
+        string eyebrow = "XER",
         string iconGlyph = "\uE946")
     {
         var dlg = new SearchDialogWindow();

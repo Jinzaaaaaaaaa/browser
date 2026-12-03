@@ -12,7 +12,7 @@ public sealed class BrowserTab : ObservableObject
     private string _title = "New Tab";
     private string _url = "search://newtab";
     private string _displayHost = "New Tab";
-    private string _monogram = "S";
+    private string _monogram = "X";
     private string? _faviconUrl;
     private bool _isPinned;
     private string? _folderId;
@@ -28,6 +28,12 @@ public sealed class BrowserTab : ObservableObject
     private bool _isPlayingAudio;
     private bool _isReadingMode;
     private int _blockedCount;
+    private int _adsBlockedCount;
+    private int _trackersBlockedCount;
+    private SiteShieldMode _activeShieldMode = SiteShieldMode.Standard;
+    private SiteShieldMode? _suggestedRecoveryMode;
+    private string? _breakageSummary;
+    private bool _isStateSensitive;
     private ImageSource? _faviconImage;
     private ImageSource? _previewImage;
     private bool _isActive;
@@ -71,7 +77,7 @@ public sealed class BrowserTab : ObservableObject
     public string Monogram
     {
         get => _monogram;
-        set => SetProperty(ref _monogram, string.IsNullOrWhiteSpace(value) ? "S" : value);
+        set => SetProperty(ref _monogram, string.IsNullOrWhiteSpace(value) ? "X" : value);
     }
 
     public string? FaviconUrl
@@ -167,6 +173,48 @@ public sealed class BrowserTab : ObservableObject
     {
         get => _blockedCount;
         set => SetProperty(ref _blockedCount, value);
+    }
+
+    [JsonIgnore]
+    public int AdsBlockedCount
+    {
+        get => _adsBlockedCount;
+        set => SetProperty(ref _adsBlockedCount, value);
+    }
+
+    [JsonIgnore]
+    public int TrackersBlockedCount
+    {
+        get => _trackersBlockedCount;
+        set => SetProperty(ref _trackersBlockedCount, value);
+    }
+
+    [JsonIgnore]
+    public SiteShieldMode ActiveShieldMode
+    {
+        get => _activeShieldMode;
+        set => SetProperty(ref _activeShieldMode, value);
+    }
+
+    [JsonIgnore]
+    public SiteShieldMode? SuggestedRecoveryMode
+    {
+        get => _suggestedRecoveryMode;
+        set => SetProperty(ref _suggestedRecoveryMode, value);
+    }
+
+    [JsonIgnore]
+    public string? BreakageSummary
+    {
+        get => _breakageSummary;
+        set => SetProperty(ref _breakageSummary, value);
+    }
+
+    [JsonIgnore]
+    public bool IsStateSensitive
+    {
+        get => _isStateSensitive;
+        set => SetProperty(ref _isStateSensitive, value);
     }
 
     [JsonIgnore]

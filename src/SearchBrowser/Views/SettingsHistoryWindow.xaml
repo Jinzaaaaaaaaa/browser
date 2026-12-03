@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         xmlns:helpers="clr-namespace:SearchBrowser.Helpers"
-        Title="Settings — Search Browser"
+        Title="Settings — Xer"
         Width="980"
         Height="680"
         MinWidth="820"
@@ -502,13 +502,19 @@
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
-                                    <TextBlock x:Name="AppVersionText" Text="Search Browser v1.4.3"
-                                               FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
-                                    <TextBlock x:Name="UpdateStatusText"
-                                               Text="Checks GitHub Releases on startup and when you click Check for Updates."
-                                               FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
-                                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,18,0">
+                                    <Image Source="pack://application:,,,/Assets/logo.png"
+                                           Width="30" Height="30"
+                                           RenderOptions.BitmapScalingMode="HighQuality"
+                                           VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock x:Name="AppVersionText" Text="Xer v1.4.4"
+                                                   FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                        <TextBlock x:Name="UpdateStatusText"
+                                                   Text="Checks GitHub Releases on startup and when you click Check for Updates."
+                                                   FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
+                                                   TextWrapping="Wrap" Margin="0,2,0,0" />
+                                    </StackPanel>
                                 </StackPanel>
                                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button x:Name="InstallUpdateBtn" Content="Install Update"
@@ -727,6 +733,26 @@
                         <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
                                 BorderThickness="1" CornerRadius="10" Padding="0" Margin="0,0,0,20">
                             <StackPanel>
+                                <Border Padding="18,13" MinHeight="58">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
+                                            <TextBlock Text="Fingerprint readback protection" FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock Text="Applies on next navigation or reload. Canvas changes stay in readback copies; Strict also changes WebGL pixels. Page scripts can detect this. Workers, audio, and browser identity stay unchanged." FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,2,0,0" TextWrapping="Wrap" />
+                                        </StackPanel>
+                                        <ComboBox x:Name="FingerprintProtectionCombo" Grid.Column="1" Width="156" Height="34" VerticalAlignment="Center"
+                                                  SelectionChanged="FingerprintProtectionCombo_SelectionChanged">
+                                            <ComboBoxItem Content="Disabled" />
+                                            <ComboBoxItem Content="Balanced" />
+                                            <ComboBoxItem Content="Strict" />
+                                        </ComboBox>
+                                    </Grid>
+                                </Border>
+
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
                                 <Border Padding="18,13" MinHeight="52">
                                     <Grid>
                                         <Grid.ColumnDefinitions>
@@ -774,6 +800,12 @@
                                           Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
                                           Content="Disable Chromium Privacy Sandbox / Topics / Attribution"
                                           helpers:ControlHints.Subtitle="Applies after browser restart"
+                                          Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
+                                <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
+                                <CheckBox x:Name="StreamFriendlyCaptureCheck"
+                                          Style="{StaticResource SettingsToggleRowCheckBoxStyle}"
+                                          Content="Experimental: Stream-friendly video capture (Discord / OBS)"
+                                          helpers:ControlHints.Subtitle="Disables DirectComposition video overlays on restart while keeping GPU hardware acceleration enabled"
                                           Checked="PrivacyHardening_Changed" Unchecked="PrivacyHardening_Changed" />
                                 <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" />
                                 <CheckBox x:Name="AutoUpdateFiltersCheck"
@@ -1333,7 +1365,7 @@
                         <Border Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
                                 BorderThickness="1" CornerRadius="10" Padding="18,14">
                             <StackPanel>
-                                <TextBlock Text="Search Browser keeps up to six compressed snapshots each for settings, session, and bookmarks, with a 32 MB total limit."
+                                <TextBlock Text="Xer keeps up to six compressed snapshots each for settings, session, and bookmarks, with a 32 MB total limit."
                                            FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,10" />
                                 <ListBox x:Name="RecoverySnapshotsList"
                                          MaxHeight="220"
@@ -1380,7 +1412,7 @@
                                 Background="{DynamicResource BgCardBrush}" BorderBrush="{DynamicResource BorderHairlineBrush}"
                                 BorderThickness="1" CornerRadius="10" Padding="18,14">
                             <StackPanel>
-                                <TextBlock Text="Choose a folder already managed by Google Drive, OneDrive, Proton Drive, Dropbox, or another sync app. Search Browser writes only an encrypted SearchBrowser.sync file and never contacts the provider. Wait until the provider shows up to date. Sync one device at a time."
+                                <TextBlock Text="Choose a folder already managed by Google Drive, OneDrive, Proton Drive, Dropbox, or another sync app. Xer writes only an encrypted SearchBrowser.sync file and never contacts the provider. Wait until the provider shows up to date. Sync one device at a time."
                                            FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,0,12" />
                                 <Grid Margin="0,0,0,10">
                                     <Grid.ColumnDefinitions>

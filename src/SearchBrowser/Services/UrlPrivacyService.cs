@@ -65,28 +65,9 @@ public static class UrlPrivacyService
 
         if (settings.StripTrackingParams && rawQuery.Length > 1)
         {
-            var segments = rawQuery[1..].Split('&', StringSplitOptions.RemoveEmptyEntries);
-            var kept = new List<string>(segments.Length);
-            bool strippedAny = false;
-
-            foreach (var segment in segments)
-            {
-                int eq = segment.IndexOf('=');
-                var rawKey = eq >= 0 ? segment[..eq] : segment;
-                var decodedKey = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
-                if (IsTrackingParam(decodedKey))
-                {
-                    strippedAny = true;
-                    continue;
-                }
-                kept.Add(segment);
-            }
-
+            nextQuery = StripTrackingQuerySegments(rawQuery, out bool strippedAny);
             if (strippedAny)
-            {
                 wasModified = true;
-                nextQuery = kept.Count > 0 ? "?" + string.Join("&", kept) : string.Empty;
-            }
         }
 
         if (!wasModified)
@@ -101,6 +82,32 @@ public static class UrlPrivacyService
         // Preserve exact remaining query parameters and fragment without double-escaping
         var baseUriPart = builder.Uri.GetLeftPart(UriPartial.Path);
         return $"{baseUriPart}{nextQuery}{uri.Fragment}";
+    }
+
+    public static string StripTrackingQuerySegments(string rawQuery, out bool strippedAny)
+    {
+        strippedAny = false;
+        if (string.IsNullOrEmpty(rawQuery) || rawQuery.Length <= 1)
+            return rawQuery;
+
+        var segments = rawQuery[1..].Split('&', StringSplitOptions.RemoveEmptyEntries);
+        var kept = new List<string>(segments.Length);
+        foreach (var segment in segments)
+        {
+            int eq = segment.IndexOf('=');
+            var rawKey = eq >= 0 ? segment[..eq] : segment;
+            var decodedKey = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
+            if (IsTrackingParam(decodedKey))
+            {
+                strippedAny = true;
+                continue;
+            }
+            kept.Add(segment);
+        }
+
+        return strippedAny
+            ? (kept.Count > 0 ? "?" + string.Join("&", kept) : string.Empty)
+            : rawQuery;
     }
 
     public static bool IsTrackingParam(string key)

@@ -52,6 +52,9 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private ulong? _pendingDocumentNavigationId;
     private string? _pendingDocumentNavigationUrl;
     private string? _spellCheckScriptId;
+    private string? _fingerprintScriptId;
+    private string? _fingerprintScriptKey;
+    private readonly SemaphoreSlim _fingerprintScriptGate = new(1, 1);
     private readonly Dictionary<string, string> _preloadedAdBlockScripts = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, Dictionary<string, string>> _adBlockNavigationScripts = [];
     private CspRuleInterceptor? _cspRuleInterceptor;
@@ -61,11 +64,15 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private bool _disposed;
     private int _adBlockNotifyPending;
     private int _pendingBlockedCount;
+    private int _pendingAdsBlockedCount;
+    private int _pendingTrackersBlockedCount;
     private readonly Queue<DateTime> _recentPopupRequests = new();
     private readonly SemaphoreSlim _permissionPromptGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
     private bool _isPopup;
     private long _permissionDocumentVersion;
+    private long _navigationGeneration;
+    private long _preloadGeneration;
     private readonly Popup _hoverStatusPopup;
     private readonly TextBlock _hoverStatusText;
 
@@ -335,7 +342,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             Tab.Url = "search://newtab";
             Tab.Title = "New Tab";
             Tab.DisplayHost = "New Tab";
-            Tab.Monogram = "S";
+            Tab.Monogram = "X";
             Tab.IsLoading = false;
             Tab.IsReadingMode = false;
             Tab.FaviconImage = null;
@@ -391,6 +398,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _pendingUrl = null;
         try
         {
+            await EnsureFingerprintScriptAsync(_webView.CoreWebView2, target);
             await PrepareAdBlockDocumentScriptAsync(_webView.CoreWebView2, target);
             _webView.CoreWebView2.Navigate(target);
         }
@@ -418,6 +426,10 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     {
         try
         {
+            await _app.FilterListsReady.WaitAsync(_lifetime.Token);
+            if (_disposed)
+                return false;
+
             _webView = new WebView2
             {
                 Visibility = Tab.IsNewTabPage ? Visibility.Collapsed : Visibility.Visible,
@@ -450,11 +462,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
             var core = _webView.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = true;
-            core.Settings.IsStatusBarEnabled = false;
             core.Settings.AreDevToolsEnabled = true;
             core.Settings.IsZoomControlEnabled = true;
-            core.Settings.IsBuiltInErrorPageEnabled = false;
-            core.Settings.AreDefaultScriptDialogsEnabled = false;
             await WebViewPrivacyPolicyService.ApplyCorePrivacyAndAdBlockBootstrapAsync(
                 core,
                 _app.EnvironmentManager,
@@ -476,7 +485,10 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             if (!_isPrivate)
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildPasswordCaptureScript());
 
-            core.AddWebResourceRequestedFilter("*", CoreWebView2WebResourceContext.All);
+            core.AddWebResourceRequestedFilter(
+                "*",
+                CoreWebView2WebResourceContext.All,
+                CoreWebView2WebResourceRequestSourceKinds.Document);
             core.WebResourceRequested += Core_WebResourceRequested;
             core.DOMContentLoaded += Core_DOMContentLoaded;
             core.NewWindowRequested += Core_NewWindowRequested;
@@ -493,17 +505,20 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             core.ContainsFullScreenElementChanged += Core_ContainsFullScreenElementChanged;
             core.WebMessageReceived += Core_WebMessageReceived;
             core.PermissionRequested += Core_PermissionRequested;
+            core.ScreenCaptureStarting += Core_ScreenCaptureStarting;
             core.ContextMenuRequested += Core_ContextMenuRequested;
             core.StatusBarTextChanged += Core_StatusBarTextChanged;
 
             await ConfigureSiteDiagnosticCaptureAsync(core);
-            _cspRuleInterceptor = await CspRuleInterceptor.TryEnableAsync(
-                core,
-                _app.FilterLists,
-                () => _app.Settings,
-                _app.Storage.LogError);
+            await ConfigureCspRuleInterceptorAsync(core);
+
+            SetMemoryUsageTarget(Visibility != Visibility.Visible && !Tab.IsPlayingAudio);
 
             return true;
+        }
+        catch (OperationCanceledException) when (_disposed)
+        {
+            return false;
         }
         catch (Exception ex)
         {
@@ -530,43 +545,93 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _pendingDocumentNavigationUrl,
             _pendingDocumentNavigationId.HasValue);
         if (isMainDocument)
-        {
             CleanMainDocumentRequestUrl(e);
-            if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var docUri))
-                _currentDocumentHost = docUri.Host;
-        }
+
+        ProcessWebResourceRequested(core, e, isMainDocument);
+    }
+
+    private void ProcessWebResourceRequested(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs e, bool isMainDocument)
+    {
+        if (isMainDocument && Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var docUri))
+            _currentDocumentHost = docUri.Host;
 
         var pageHost = _currentDocumentHost;
         if (string.IsNullOrEmpty(pageHost) && Uri.TryCreate(core.Source, UriKind.Absolute, out var srcUri))
             pageHost = srcUri.Host;
 
-        if (WebViewPrivacyPolicyService.ApplyFilterRequest(core, e, _app.AdBlock, _app.Settings, pageHost, out var blockSource, isMainDocument))
+        if (WebViewPrivacyPolicyService.ApplyFilterRequest(
+            core,
+            e,
+            _app.AdBlock,
+            _app.Settings,
+            pageHost,
+            out var blockSource,
+            out var blockKind,
+            out var policy,
+            out var decisionReason,
+            isMainDocument))
         {
-            if (!_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
+            var mappedContext = WebViewPrivacyPolicyService.MapRequestedResourceContext(e, isMainDocument);
+            _app.AdaptiveShield.RecordBlockedResource(Tab.Id, pageHost, mappedContext);
+            if (!_isPrivate)
             {
                 _app.SiteDiagnostics.RecordBlockedRequest(
                     pageHost,
                     e.Request.Uri,
-                    WebViewPrivacyPolicyService.MapResourceContext(e.ResourceContext).ToString(),
-                    blockSource);
+                    mappedContext.ToString(),
+                    blockSource,
+                    policy.EffectiveMode);
             }
 
             System.Threading.Interlocked.Increment(ref _pendingBlockedCount);
+            if (blockKind == FilterBlockKind.Tracker)
+                System.Threading.Interlocked.Increment(ref _pendingTrackersBlockedCount);
+            else
+                System.Threading.Interlocked.Increment(ref _pendingAdsBlockedCount);
+
             if (System.Threading.Interlocked.Exchange(ref _adBlockNotifyPending, 1) == 0)
             {
+                long scheduledNavGen = System.Threading.Interlocked.Read(ref _navigationGeneration);
                 Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
                 {
                     System.Threading.Interlocked.Exchange(ref _adBlockNotifyPending, 0);
                     var delta = System.Threading.Interlocked.Exchange(ref _pendingBlockedCount, 0);
-                    if (_disposed)
+                    var adsDelta = System.Threading.Interlocked.Exchange(ref _pendingAdsBlockedCount, 0);
+                    var trackersDelta = System.Threading.Interlocked.Exchange(ref _pendingTrackersBlockedCount, 0);
+                    if (_disposed || scheduledNavGen != System.Threading.Interlocked.Read(ref _navigationGeneration))
                         return;
 
                     if (delta > 0)
+                    {
                         Tab.BlockedCount += delta;
+                        Tab.AdsBlockedCount += adsDelta;
+                        Tab.TrackersBlockedCount += trackersDelta;
+                    }
                     AdBlocked?.Invoke(this, EventArgs.Empty);
                 });
             }
             return;
+        }
+
+        if (!_isPrivate && policy.CompatibilityRuleId != null)
+        {
+            _app.SiteDiagnostics.RecordCompatibilityException(
+                pageHost,
+                e.Request.Uri,
+                WebViewPrivacyPolicyService.MapResourceContext(e.ResourceContext).ToString(),
+                policy.CompatibilityRuleId,
+                policy.CompatibilityCategory,
+                policy.EffectiveMode);
+        }
+
+        if (!_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
+        {
+            _app.SiteDiagnostics.RecordAllowedRequest(
+                pageHost,
+                e.Request.Uri,
+                WebViewPrivacyPolicyService.MapRequestedResourceContext(e, isMainDocument).ToString(),
+                decisionReason,
+                policy.EffectiveMode);
         }
 
         if (isMainDocument)
@@ -577,27 +642,95 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
     }
 
+    private async Task EnsureFingerprintScriptAsync(CoreWebView2 core, string pageUrl)
+    {
+        await _fingerprintScriptGate.WaitAsync(_lifetime.Token);
+        try
+        {
+            Uri.TryCreate(pageUrl, UriKind.Absolute, out var uri);
+            var host = uri?.Host;
+            var mode = FingerprintProtectionModeStore.GetMode(_app.Settings, host);
+            var origin = uri != null && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+                ? uri.GetLeftPart(UriPartial.Authority).ToLowerInvariant()
+                : string.Empty;
+            var profileKey = _space.Id;
+            var scriptKey = $"{origin}|{profileKey}|{mode}|{_isPrivate}";
+            if (string.Equals(_fingerprintScriptKey, scriptKey, StringComparison.Ordinal))
+                return;
+
+            if (_fingerprintScriptId != null)
+            {
+                try { core.RemoveScriptToExecuteOnDocumentCreated(_fingerprintScriptId); } catch { }
+                _fingerprintScriptId = null;
+            }
+            _fingerprintScriptKey = null;
+
+            var script = _app.FingerprintProtection.BuildDocumentScript(_app.Settings, pageUrl, profileKey, _isPrivate);
+            if (script.Length == 0)
+            {
+                _fingerprintScriptKey = scriptKey;
+                return;
+            }
+
+            var scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(script);
+            if (_disposed || _lifetime.IsCancellationRequested)
+            {
+                try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                return;
+            }
+
+            _fingerprintScriptId = scriptId;
+            _fingerprintScriptKey = scriptKey;
+        }
+        finally
+        {
+            _fingerprintScriptGate.Release();
+        }
+    }
+
+    private async Task RegisterFingerprintScriptForNavigationAsync(CoreWebView2 core, string pageUrl)
+    {
+        try { await EnsureFingerprintScriptAsync(core, pageUrl); }
+        catch (OperationCanceledException) when (_disposed) { }
+        catch (Exception ex) when (!_disposed) { _app.Storage.LogError("RegisterFingerprintScript", ex); }
+    }
+
     private async void Core_DOMContentLoaded(object? sender, CoreWebView2DOMContentLoadedEventArgs e)
     {
         if (sender is not CoreWebView2 core)
             return;
 
-        bool hideAds = _app.Settings.AdBlockEnabled &&
-                       !AdBlockService.IsAllowlisted(_currentDocumentHost, _app.Settings.AdBlockAllowlist);
+        var policy = ShieldPolicyResolver.ResolveForPage(_app.Settings, core.Source);
+        Tab.ActiveShieldMode = policy.EffectiveMode;
         try
         {
-            if (hideAds)
+            if (policy.EnableCosmeticHiding)
             {
-                var pageRules = _app.FilterLists.GetCosmeticResources(core.Source);
-                if (pageRules != null &&
-                    (pageRules.HideSelectors.Length > 0 || pageRules.ProceduralActions.Length > 0 ||
-                     !string.IsNullOrWhiteSpace(pageRules.InjectedScript)) &&
-                    !_adBlockNavigationScripts.Values.Any(scripts => scripts.ContainsKey(GetDocumentScriptKey(core.Source))))
+                bool alreadyInjected = _adBlockNavigationScripts.Values.Any(scripts =>
+                    scripts.ContainsKey(GetDocumentScriptKey(core.Source)));
+                if (!alreadyInjected)
                 {
-                    await core.ExecuteScriptAsync(
-                        AdBlockPageScriptService.BuildDocumentStartRulesScript(core.Source, pageRules));
+                    var pageRules = _app.FilterLists.GetCosmeticResources(core.Source);
+                    if (pageRules != null)
+                    {
+                        if (pageRules.HideSelectors.Length > 0 || pageRules.ProceduralActions.Length > 0 ||
+                            !string.IsNullOrWhiteSpace(pageRules.InjectedScript))
+                        {
+                            await core.ExecuteScriptAsync(
+                                AdBlockPageScriptService.BuildDocumentStartRulesScript(
+                                    core.Source,
+                                    pageRules,
+                                    policy.EnableDestructiveDomRemoval));
+                        }
+                    }
+                    else
+                    {
+                        await core.ExecuteScriptAsync(AdBlockService.CosmeticHideScript);
+                    }
                 }
-                await core.ExecuteScriptAsync(_app.AdBlock.BuildCosmeticHideScript(core.Source, _app.Settings.BlockCookieBanners));
+
+                if (policy.EnableCookieBannerHiding)
+                    await core.ExecuteScriptAsync(AdBlockService.CookieBannerHideScript);
             }
             await RefreshZappedStylesAsync();
         }
@@ -608,7 +741,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         try
         {
-            core.PostWebMessageAsJson(AdBlockPageScriptService.BuildGenericCosmeticModeMessage(hideAds));
+            core.PostWebMessageAsJson(AdBlockPageScriptService.BuildGenericCosmeticModeMessage(policy.EnableGenericCosmeticObserver));
         }
         catch
         {
@@ -650,7 +783,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         var now = DateTime.UtcNow;
         while (_recentPopupRequests.TryPeek(out var oldest) && now - oldest >= TimeSpan.FromSeconds(10))
             _recentPopupRequests.Dequeue();
-        if (_recentPopupRequests.Count >= 3)
+        if (_recentPopupRequests.Count >= 5)
             return;
         _recentPopupRequests.Enqueue(now);
         if (string.Equals(e.Name, "__searchbrowser_peek", StringComparison.Ordinal))
@@ -700,6 +833,9 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             e.Cancel = true;
             return;
         }
+
+        if (sender is CoreWebView2 fingerprintCore)
+            _ = RegisterFingerprintScriptForNavigationAsync(fingerprintCore, e.Uri);
 
         _permissionDocumentVersion++;
         _downloadClaimedNavigation = false;
@@ -757,11 +893,29 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             }
             scripts[scriptKey] = scriptId;
         }
+        if (sender is CoreWebView2 navCore)
+        {
+            ClearUnconsumedPreloadedScripts(navCore);
+            PruneStaleNavigationScripts(navCore, e.NavigationId);
+        }
+
+        System.Threading.Interlocked.Increment(ref _navigationGeneration);
+        System.Threading.Interlocked.Exchange(ref _pendingBlockedCount, 0);
+        System.Threading.Interlocked.Exchange(ref _pendingAdsBlockedCount, 0);
+        System.Threading.Interlocked.Exchange(ref _pendingTrackersBlockedCount, 0);
 
         Tab.IsLoading = true;
         Tab.IsReadingMode = false;
         Tab.IsSleeping = false;
         Tab.BlockedCount = 0;
+        Tab.AdsBlockedCount = 0;
+        Tab.TrackersBlockedCount = 0;
+        var navHost = Uri.TryCreate(e.Uri, UriKind.Absolute, out var navTargetUri) ? navTargetUri.Host : _currentDocumentHost;
+        Tab.ActiveShieldMode = SiteShieldModeStore.GetMode(_app.Settings, navHost);
+        Tab.SuggestedRecoveryMode = null;
+        Tab.BreakageSummary = null;
+        Tab.IsStateSensitive = SiteCompatibilityService.IsCheckoutOrAuthPageContext(navHost, navTargetUri?.AbsolutePath);
+        _app.AdaptiveShield.BeginNavigation(Tab.Id, e.Uri, navHost);
         if (IsZapperActive)
         {
             IsZapperActive = false;
@@ -794,12 +948,53 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _pendingDocumentNavigationUrl = cleanedUrl;
     }
 
+    private void ClearUnconsumedPreloadedScripts(CoreWebView2 core)
+    {
+        if (_preloadedAdBlockScripts.Count == 0)
+            return;
+
+        foreach (var staleScriptId in _preloadedAdBlockScripts.Values)
+        {
+            try { core.RemoveScriptToExecuteOnDocumentCreated(staleScriptId); } catch { }
+        }
+        _preloadedAdBlockScripts.Clear();
+    }
+
+    private void PruneStaleNavigationScripts(CoreWebView2 core, ulong activeNavigationId)
+    {
+        if (_adBlockNavigationScripts.Count == 0)
+            return;
+
+        List<ulong>? staleIds = null;
+        foreach (var navId in _adBlockNavigationScripts.Keys)
+        {
+            if (navId != activeNavigationId)
+                (staleIds ??= []).Add(navId);
+        }
+
+        if (staleIds == null)
+            return;
+
+        foreach (var staleId in staleIds)
+        {
+            if (_adBlockNavigationScripts.Remove(staleId, out var scripts))
+            {
+                foreach (var scriptId in scripts.Values)
+                {
+                    try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                }
+            }
+        }
+    }
+
     private async Task PrepareAdBlockDocumentScriptAsync(CoreWebView2 core, string url)
     {
+        ClearUnconsumedPreloadedScripts(core);
+        long preloadGen = System.Threading.Interlocked.Increment(ref _preloadGeneration);
+        var policy = ShieldPolicyResolver.ResolveForPage(_app.Settings, url);
         if (!Uri.TryCreate(url, UriKind.Absolute, out var target) ||
             (target.Scheme != Uri.UriSchemeHttp && target.Scheme != Uri.UriSchemeHttps) ||
-            !_app.Settings.AdBlockEnabled ||
-            AdBlockService.IsAllowlisted(target.Host, _app.Settings.AdBlockAllowlist))
+            !policy.EnableCosmeticHiding)
         {
             return;
         }
@@ -815,8 +1010,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             }
 
             var scriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(
-                AdBlockPageScriptService.BuildDocumentStartRulesScript(url, pageRules));
-            if (_disposed || _webView?.CoreWebView2 != core)
+                AdBlockPageScriptService.BuildDocumentStartRulesScript(url, pageRules, policy.EnableDestructiveDomRemoval));
+            if (_disposed || _webView?.CoreWebView2 != core || preloadGen != System.Threading.Interlocked.Read(ref _preloadGeneration))
             {
                 core.RemoveScriptToExecuteOnDocumentCreated(scriptId);
                 return;
@@ -905,8 +1100,14 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _downloadClaimedNavigation = false;
         bool abortedForDownload = !e.IsSuccess && downloadClaimed;
 
-        if (!e.IsSuccess && !abortedForDownload && !_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
-            _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, e.WebErrorStatus.ToString());
+        if (!e.IsSuccess && !abortedForDownload)
+        {
+            var errName = e.WebErrorStatus.ToString();
+            _app.AdaptiveShield.RecordBlockedNavigationFailure(Tab.Id, errName);
+            EvaluateAdaptiveRecoveryPrompt();
+            if (!_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
+                _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, errName);
+        }
 
         Tab.IsLoading = false;
         Tab.CanGoBack = core.CanGoBack;
@@ -1153,6 +1354,26 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
     }
 
+    private void Core_ScreenCaptureStarting(object? sender, CoreWebView2ScreenCaptureStartingEventArgs e)
+    {
+        if (_disposed || sender is not CoreWebView2 core)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        bool allowed = PermissionService.CanRequestScreenCapture(
+            e.OriginalSourceFrameInfo?.Source,
+            core.Source,
+            IsForegroundPane(),
+            _app.Settings,
+            _space.Id);
+
+        // Preserve WebView2's native screen-sharing permission/picker UI when allowed;
+        // block background tabs and cross-origin untrusted frames.
+        e.Cancel = !allowed;
+    }
+
     private async void Core_FaviconChanged(object? sender, object e)
     {
         if (sender is not CoreWebView2 core)
@@ -1203,7 +1424,11 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private void Core_IsDocumentPlayingAudioChanged(object? sender, object e)
     {
         if (sender is CoreWebView2 core)
+        {
             Tab.IsPlayingAudio = core.IsDocumentPlayingAudio;
+            if (Visibility != Visibility.Visible && !IsSuspended)
+                SetMemoryUsageTarget(lowMemory: !core.IsDocumentPlayingAudio);
+        }
     }
 
     private void Core_DownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
@@ -1770,6 +1995,34 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
     }
 
+    private void EvaluateAdaptiveRecoveryPrompt()
+    {
+        bool hasActiveDownload = _app.Downloads.Any(d => d.State == DownloadState.InProgress);
+        var rec = _app.AdaptiveShield.Evaluate(_app.Settings, Tab, hasActiveDownload);
+        if (rec.ShouldPrompt && rec.RecommendedMode.HasValue)
+        {
+            if (Tab.SuggestedRecoveryMode != rec.RecommendedMode)
+            {
+                Tab.SuggestedRecoveryMode = rec.RecommendedMode;
+                Tab.BreakageSummary = rec.Reason;
+                if (!_isPrivate)
+                {
+                    _app.SiteDiagnostics.RecordRecoverySignal(
+                        _currentDocumentHost ?? Tab.DisplayHost,
+                        "breakage-corroborated",
+                        Tab.ActiveShieldMode,
+                        rec.RecommendedMode.Value);
+                }
+                AdBlocked?.Invoke(this, EventArgs.Empty);
+            }
+        }
+        else if (Tab.SuggestedRecoveryMode != null)
+        {
+            Tab.SuggestedRecoveryMode = null;
+            Tab.BreakageSummary = null;
+        }
+    }
+
     public async void RefreshCosmeticAdBlock()
     {
         if (IsSuspended || _webView?.CoreWebView2 == null)
@@ -1777,15 +2030,16 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         try
         {
-            bool allowlisted = AdBlockService.IsAllowlisted(_currentDocumentHost, _app.Settings.AdBlockAllowlist);
-            bool hideAds = _app.Settings.AdBlockEnabled && !allowlisted;
-            bool hideCookies = _app.Settings.BlockCookieBanners && !allowlisted;
+            var policy = ShieldPolicyResolver.ResolveForPage(_app.Settings, _webView.CoreWebView2.Source);
+            Tab.ActiveShieldMode = policy.EffectiveMode;
 
             await _webView.CoreWebView2.ExecuteScriptAsync(
-                hideAds ? _app.AdBlock.BuildCosmeticHideScript(_webView.CoreWebView2.Source, hideCookies) : AdBlockService.CosmeticRemoveScript);
+                policy.EnableCosmeticHiding
+                    ? _app.AdBlock.BuildCosmeticHideScript(_webView.CoreWebView2.Source, policy.EnableCookieBannerHiding)
+                    : AdBlockService.CosmeticRemoveScript);
             _webView.CoreWebView2.PostWebMessageAsJson(
-                AdBlockPageScriptService.BuildGenericCosmeticModeMessage(hideAds));
-            if (!hideCookies)
+                AdBlockPageScriptService.BuildGenericCosmeticModeMessage(policy.EnableGenericCosmeticObserver));
+            if (!policy.EnableCookieBannerHiding)
                 await _webView.CoreWebView2.ExecuteScriptAsync(AdBlockService.CookieBannerRemoveScript);
         }
         catch
@@ -1854,6 +2108,9 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             RefreshNewTabData();
             return;
         }
+
+        _app.AdaptiveShield.RecordUserReload(Tab.Id, Tab.Url);
+        EvaluateAdaptiveRecoveryPrompt();
 
         if (_hasActiveError && !string.IsNullOrWhiteSpace(_activeErrorUrl))
         {
@@ -2127,6 +2384,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         var core = _webView.CoreWebView2;
         await ConfigureSiteDiagnosticCaptureAsync(core);
+        await ConfigureCspRuleInterceptorAsync(core);
         if (IsSuspended)
             return;
 
@@ -2187,6 +2445,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             {
                 Tab.IsSleeping = true;
                 Tab.IsLoading = false;
+                SetMemoryUsageTarget(lowMemory: true);
             }
             return suspended;
         }
@@ -2202,7 +2461,26 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         {
             try { core.Resume(); } catch { }
         }
+        SetMemoryUsageTarget(lowMemory: false);
         Tab.IsSleeping = false;
+    }
+
+    /// <summary>
+    /// Hints WebView2 to trim or restore internal renderer/V8 caches based on foreground visibility.
+    /// </summary>
+    public void SetMemoryUsageTarget(bool lowMemory)
+    {
+        if (_disposed || _webView?.CoreWebView2 is not { } core)
+            return;
+
+        var target = lowMemory
+            ? CoreWebView2MemoryUsageTargetLevel.Low
+            : CoreWebView2MemoryUsageTargetLevel.Normal;
+
+        if (core.MemoryUsageTargetLevel != target)
+        {
+            try { core.MemoryUsageTargetLevel = target; } catch { }
+        }
     }
 
     public void FocusContent()
@@ -2229,6 +2507,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         if (_disposed)
             return;
         _disposed = true;
+        _app.AdaptiveShield.RemoveTab(Tab.Id);
         _lifetime.Cancel();
         _app.UpdateAvailable -= App_UpdateAvailable;
         _app.UpdateBannerDismissalChanged -= App_UpdateBannerDismissalChanged;
@@ -2270,6 +2549,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                     {
                         try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
                     }
+                    if (_fingerprintScriptId != null)
+                    {
+                        try { core.RemoveScriptToExecuteOnDocumentCreated(_fingerprintScriptId); } catch { }
+                        _fingerprintScriptId = null;
+                        _fingerprintScriptKey = null;
+                    }
                     core.WebResourceRequested -= Core_WebResourceRequested;
                     core.WebResourceResponseReceived -= Core_WebResourceResponseReceived;
                     core.DOMContentLoaded -= Core_DOMContentLoaded;
@@ -2287,6 +2572,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                     core.ContainsFullScreenElementChanged -= Core_ContainsFullScreenElementChanged;
                     core.WebMessageReceived -= Core_WebMessageReceived;
                     core.PermissionRequested -= Core_PermissionRequested;
+                    core.ScreenCaptureStarting -= Core_ScreenCaptureStarting;
                     core.ContextMenuRequested -= Core_ContextMenuRequested;
                     core.StatusBarTextChanged -= Core_StatusBarTextChanged;
                 }
@@ -2303,6 +2589,25 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 try { _webView.Dispose(); } catch { }
                 _webView = null;
             }
+        }
+    }
+
+    private async Task ConfigureCspRuleInterceptorAsync(CoreWebView2 core)
+    {
+        bool shouldEnable = (_app.Settings.AdBlockEnabled || _app.Settings.TrackerBlockEnabled) &&
+                            _app.FilterLists.IsNativeEngineAvailable;
+        if (shouldEnable)
+        {
+            _cspRuleInterceptor ??= await CspRuleInterceptor.TryEnableAsync(
+                core,
+                _app.FilterLists,
+                () => _app.Settings,
+                _app.Storage.LogError);
+        }
+        else if (_cspRuleInterceptor != null)
+        {
+            _cspRuleInterceptor.Dispose();
+            _cspRuleInterceptor = null;
         }
     }
 
@@ -2387,6 +2692,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         if (_isPrivate || !_app.Settings.SiteDiagnosticsEnabled)
             return;
 
+        if (!string.IsNullOrEmpty(e.ParameterObjectAsJson) &&
+            e.ParameterObjectAsJson.Contains("\"type\":\"error\"", StringComparison.Ordinal))
+        {
+            _app.AdaptiveShield.RecordConsoleError(Tab.Id);
+            EvaluateAdaptiveRecoveryPrompt();
+        }
         _app.SiteDiagnostics.RecordConsoleProtocolEvent(_currentDocumentHost, e.ParameterObjectAsJson);
     }
 }
