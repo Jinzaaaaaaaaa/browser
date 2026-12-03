@@ -1,3 +1,4 @@
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using SearchBrowser.Models;
@@ -114,6 +115,59 @@ public static class UrlPrivacyService
         {
             if (key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
                 return true;
+        }
+
+        return false;
+    }
+
+    private static readonly HashSet<string> DownloadOnlyExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".tgz", ".bz2", ".tbz2", ".xz", ".txz", ".zst", ".lzma",
+        ".cab", ".iso", ".img", ".dmg", ".vhd", ".vhdx", ".wim",
+        ".exe", ".msi", ".msp", ".msix", ".msixbundle", ".appx", ".appxbundle",
+        ".pkg", ".deb", ".rpm", ".apk", ".apkm", ".xapk", ".aab", ".ipa", ".appimage", ".run",
+        ".jar", ".war", ".nupkg", ".whl", ".vsix", ".crx", ".xpi", ".bin", ".torrent"
+    };
+
+    public static bool IsLikelyDownloadUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
+            return false;
+
+        if (!uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) &&
+            !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var ext = Path.GetExtension(uri.AbsolutePath);
+        if (!string.IsNullOrEmpty(ext) && DownloadOnlyExtensions.Contains(ext))
+            return true;
+
+        var query = uri.Query;
+        if (query.Length <= 1)
+            return false;
+
+        foreach (var segment in query[1..].Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            int eq = segment.IndexOf('=');
+            var rawKey = eq >= 0 ? segment[..eq] : segment;
+            var key = Uri.UnescapeDataString(rawKey.Replace('+', ' '));
+            var val = eq >= 0 ? Uri.UnescapeDataString(segment[(eq + 1)..].Replace('+', ' ')) : string.Empty;
+
+            if ((key.Equals("response-content-disposition", StringComparison.OrdinalIgnoreCase) ||
+                 key.Equals("content-disposition", StringComparison.OrdinalIgnoreCase) ||
+                 key.Equals("rscd", StringComparison.OrdinalIgnoreCase)) &&
+                val.TrimStart().StartsWith("attachment", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            if (key.Equals("download", StringComparison.OrdinalIgnoreCase) &&
+                (val == "1" || val.Equals("true", StringComparison.OrdinalIgnoreCase)))
+            {
+                return true;
+            }
         }
 
         return false;

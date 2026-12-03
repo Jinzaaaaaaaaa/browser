@@ -20,8 +20,8 @@ A fast, lightweight, local-first, minimalist web browser for Windows inspired by
 - **Element Zapper (`Ctrl+Shift+H`):** Point-and-click mode to hide clutter or banners persistently per site.
 - **Command Palette & Instant New Tab (`Ctrl+K` / `Ctrl+L` / `Ctrl+T`):** Instant unified launcher for URLs, web search, `@bang` / `!bang` site searches (`@gh`, `@yt`, `@w`, `@r`, `@so`, `@mdn`, `@npm`, `@ddg`, `@g`, `@amz`, plus custom bangs), open tabs across all Spaces, recent history, `>` commands, **inline `Tab` URL autocomplete**, and **cookieless live search suggestions** (disabled in Private windows).
 - **Webpage Right-Click Actions, Tab Hover Previews & 1-Click Tab Mute:** Right-click links or pages in WebView2 to **Open Link in Peek**, **Open Link in Split View**, **Send to Space**, **Zap / Hide Element**, **Reading Mode**, or **PiP**; hover any tab across sidebar, folders, or top bar for a thumbnail & status preview; mute/unmute playing tabs in 1 click across every tab strip.
-- **Inline Download Bar & Controls:** Live non-overlapping download bar with **Pause**, **Resume**, **Cancel**, **Open**, and **Folder** actions (also available in `Settings → Downloads`).
-- **Crash Auto-Save, Recovery Banner & Updates (`Settings → General`):** Periodic 30-second session checkpoints, clean recovery bar after unexpected termination, WebView2 runtime version readout, manual upstream repo check (`driceroland/Search`), and 1-click source rebuild.
+- **Top-Right Downloads Popover & Controls:** Toolbar Downloads popover with live progress indicator and **Pause**, **Resume**, **Cancel**, **Open**, and **Folder** actions (also available in `Settings → Downloads`).
+- **Crash Auto-Save, Recovery Banner & Updates (`Settings → General`):** Periodic 30-second session checkpoints, clean recovery bar after unexpected termination, WebView2 runtime version readout, startup and New Tab release update notices, manual upstream repo check (`driceroland/Search`), and 1-click source rebuild.
 - **Split View (`Ctrl+\`):** View up to **4 panes** side-by-side (2-column, 3-column, or 2×2 grid) with resizable splitters.
 - **Reading Mode (`Ctrl+Shift+R`):** Distraction-free Shadow DOM reader view with Dark, Light, and Sepia themes, Serif/Sans fonts, and adjustable text size.
 - **Picture-in-Picture (`Ctrl+Shift+P`):** Uses native HTML5 video PiP when playing video, or pops out an always-on-top resizable floating PiP window for any page.
@@ -86,6 +86,8 @@ A fast, lightweight, local-first, minimalist web browser for Windows inspired by
 ---
 
 ## Rebuilding from Source
+
+Version **1.4.3** automatically falls back to HTTP once when HTTPS-Only upgrades fail on download links, keeps HTTPS-Only bypasses intact across download redirects without showing the "Secure connection unavailable" page, moves download details/controls to a top-right popover anchored to the Downloads toolbar button, surfaces available GitHub release updates on startup and on the New Tab page, throttles download/ad-block UI updates and background JSON persistence to prevent UI freezes, improves WebView2 browser/render process-failure recovery, optimizes omnibox history filtering, releases the native ad-block mutex during filter compilation/teardown, and fixes non-Visual element click crashes, neutral security icons for local/blank tabs, and stale startup download states.
 
 Version **1.4.2** suppresses the false `ERR_CONNECTION_ABORTED` error page when opening direct file download links in a tab and restores the clean page/tab state after download handoff.
 

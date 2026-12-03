@@ -830,8 +830,8 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
                     <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
                 <!-- ROW 0: HELIUM TOP TAB STRIP + WINDOW CONTROLS (TopBar mode) -->
@@ -854,21 +854,6 @@
                               MouseLeftButtonDown="Header_MouseLeftButtonDown"
                               Margin="0,0,10,0">
                             <DockPanel HorizontalAlignment="Stretch">
-                                <Button DockPanel.Dock="Left"
-                                        x:Name="TopStripSidebarBtn"
-                                        Content="&#xE8A0;"
-                                        ToolTip="Toggle Sidebar (Ctrl+B)"
-                                        Style="{StaticResource HeliumChromeIconButtonStyle}"
-                                        FontSize="11.5"
-                                        Margin="0,0,4,0"
-                                        VerticalAlignment="Center"
-                                        Click="TopStripSidebarBtn_Click" />
-                                <Border DockPanel.Dock="Left"
-                                        Width="1"
-                                        Height="14"
-                                        Background="{DynamicResource BorderHairlineBrush}"
-                                        Margin="4,0,8,0"
-                                        VerticalAlignment="Center" />
                                 <Button DockPanel.Dock="Right"
                                         x:Name="TopBarFoldersBtn"
                                         Content="&#xED43;"
@@ -878,194 +863,197 @@
                                         FontSize="11"
                                         Margin="2,0,2,0"
                                         Click="TopBarFoldersBtn_Click" />
-                                <Button DockPanel.Dock="Right"
-                                        Content="&#xE710;"
-                                        ToolTip="New Tab (Ctrl+T)"
-                                        Style="{StaticResource PlusRotateButtonStyle}"
-                                        FontSize="10.5"
-                                        Margin="2,0,0,0"
-                                        Click="NewTab_Click" />
                                 <ScrollViewer x:Name="TopBarScrollViewer"
                                               HorizontalScrollBarVisibility="Hidden"
                                               VerticalScrollBarVisibility="Disabled"
                                               SizeChanged="TopBarScrollViewer_SizeChanged"
                                               PreviewMouseWheel="TopBarTabs_PreviewMouseWheel">
-                                    <Grid x:Name="TopBarTabsContainer" HorizontalAlignment="Left">
-                                        <!-- Gliding Active Pill (Search style) -->
-                                        <Border x:Name="TopBarGlidingPill"
-                                                Height="30"
-                                                CornerRadius="8"
-                                                Background="{DynamicResource BgActiveTabBrush}"
-                                                BorderBrush="{DynamicResource TabActiveBorderBrush}"
-                                                BorderThickness="1"
-                                                HorizontalAlignment="Left"
-                                                VerticalAlignment="Center"
-                                                RenderTransformOrigin="0.5,0.5"
-                                                IsHitTestVisible="False"
-                                                Visibility="Collapsed">
-                                            <Border.RenderTransform>
-                                                <TransformGroup>
-                                                    <ScaleTransform x:Name="TopBarPillScale" ScaleX="1" ScaleY="1" />
-                                                    <TranslateTransform x:Name="TopBarPillTranslate" X="0" Y="0" />
-                                                </TransformGroup>
-                                            </Border.RenderTransform>
-                                        </Border>
-                                        <ItemsControl x:Name="TopBarTabsList" Focusable="False">
-                                            <ItemsControl.ItemsPanel>
-                                                <ItemsPanelTemplate>
-                                                    <StackPanel Orientation="Horizontal" />
-                                                </ItemsPanelTemplate>
-                                            </ItemsControl.ItemsPanel>
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <Border x:Name="TopTabRow"
-                                                            Focusable="False"
-                                                            Height="30"
-                                                            Width="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=TopTabWidth}"
-                                                            MinWidth="38"
-                                                            MaxWidth="220"
-                                                            CornerRadius="8"
-                                                            Padding="6,0,4,0"
-                                                            Margin="0,0,3,0"
-                                                            ClipToBounds="True"
-                                                            Cursor="Hand"
-                                                            RenderTransformOrigin="0.5,0.5"
-                                                            AllowDrop="True"
-                                                            Loaded="TopTabRow_Loaded"
-                                                            MouseEnter="TabRow_MouseEnter"
-                                                            MouseLeave="TabRow_MouseLeave"
-                                                            ToolTipService.InitialShowDelay="350"
-                                                            ToolTipService.Placement="Bottom"
-                                                            Tag="{Binding}"
-                                                            PreviewMouseLeftButtonDown="TabItem_PreviewMouseLeftButtonDown"
-                                                            PreviewMouseMove="TabItem_PreviewMouseMove"
-                                                            DragOver="TabDropZone_DragOver"
-                                                            Drop="RegularTabItem_Drop"
-                                                            MouseLeftButtonUp="TabItem_MouseLeftButtonUp"
-                                                            MouseDown="TabItem_MouseDown"
-                                                            ContextMenuOpening="TabItem_ContextMenuOpening">
-                                                        <Border.RenderTransform>
-                                                            <TransformGroup>
-                                                                <ScaleTransform ScaleX="1" ScaleY="1" />
-                                                                <TranslateTransform X="0" Y="0" />
-                                                            </TransformGroup>
-                                                        </Border.RenderTransform>
-                                                        <Border.ToolTip>
-                                                            <ToolTip Content="{Binding}" ContentTemplate="{StaticResource TabHoverPreviewTemplate}"
-                                                                     Padding="0" Background="Transparent" BorderThickness="0" HasDropShadow="True" />
-                                                        </Border.ToolTip>
-                                                        <Border.ContextMenu>
-                                                            <ContextMenu />
-                                                        </Border.ContextMenu>
-                                                        <Border.Style>
-                                                            <Style TargetType="Border">
-                                                                <Setter Property="Background" Value="Transparent" />
-                                                                <Setter Property="BorderBrush" Value="Transparent" />
-                                                                <Setter Property="BorderThickness" Value="1" />
-                                                                <Style.Triggers>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter Property="Background" Value="{DynamicResource BgChromeHoverBrush}" />
-                                                                        <Setter Property="BorderBrush" Value="{DynamicResource BorderHairlineBrush}" />
-                                                                    </Trigger>
-                                                                    <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                                        <Setter Property="Background" Value="Transparent" />
-                                                                        <Setter Property="BorderBrush" Value="Transparent" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding IsSleeping}" Value="True">
-                                                                        <Setter Property="Opacity" Value="0.62" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </Border.Style>
-                                                    <Grid VerticalAlignment="Center">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="*" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                            <ColumnDefinition Width="Auto" />
-                                                        </Grid.ColumnDefinitions>
-                                                        <Grid x:Name="TopFaviconHost" Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
-                                                            <Border CornerRadius="3"
-                                                                    Background="{DynamicResource BgElevatedBrush}"
-                                                                    Visibility="{Binding HasFavicon, Converter={StaticResource InverseBoolToVis}}">
-                                                                <TextBlock Text="{Binding Monogram}"
-                                                                           FontSize="8.5"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                           HorizontalAlignment="Center"
-                                                                           VerticalAlignment="Center" />
-                                                            </Border>
-                                                            <Image Source="{Binding FaviconImage}"
-                                                                   Width="14"
-                                                                   Height="14"
-                                                                   RenderOptions.BitmapScalingMode="HighQuality"
-                                                                   Visibility="{Binding HasFavicon, Converter={StaticResource BoolToVis}}" />
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Left">
+                                        <Grid x:Name="TopBarTabsContainer" HorizontalAlignment="Left">
+                                            <!-- Gliding Active Pill (Search style) -->
+                                            <Border x:Name="TopBarGlidingPill"
+                                                    Height="30"
+                                                    CornerRadius="8"
+                                                    Background="{DynamicResource BgActiveTabBrush}"
+                                                    BorderBrush="{DynamicResource TabActiveBorderBrush}"
+                                                    BorderThickness="1"
+                                                    HorizontalAlignment="Left"
+                                                    VerticalAlignment="Center"
+                                                    RenderTransformOrigin="0.5,0.5"
+                                                    IsHitTestVisible="False"
+                                                    Visibility="Collapsed">
+                                                <Border.RenderTransform>
+                                                    <TransformGroup>
+                                                        <ScaleTransform x:Name="TopBarPillScale" ScaleX="1" ScaleY="1" />
+                                                        <TranslateTransform x:Name="TopBarPillTranslate" X="0" Y="0" />
+                                                    </TransformGroup>
+                                                </Border.RenderTransform>
+                                            </Border>
+                                            <ItemsControl x:Name="TopBarTabsList" Focusable="False">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border x:Name="TopTabRow"
+                                                                Focusable="False"
+                                                                Height="30"
+                                                                Width="{Binding RelativeSource={RelativeSource AncestorType=Window}, Path=TopTabWidth}"
+                                                                MinWidth="38"
+                                                                MaxWidth="220"
+                                                                CornerRadius="8"
+                                                                Padding="6,0,4,0"
+                                                                Margin="0,0,3,0"
+                                                                ClipToBounds="True"
+                                                                Cursor="Hand"
+                                                                RenderTransformOrigin="0.5,0.5"
+                                                                AllowDrop="True"
+                                                                Loaded="TopTabRow_Loaded"
+                                                                MouseEnter="TabRow_MouseEnter"
+                                                                MouseLeave="TabRow_MouseLeave"
+                                                                ToolTipService.InitialShowDelay="350"
+                                                                ToolTipService.Placement="Bottom"
+                                                                Tag="{Binding}"
+                                                                PreviewMouseLeftButtonDown="TabItem_PreviewMouseLeftButtonDown"
+                                                                PreviewMouseMove="TabItem_PreviewMouseMove"
+                                                                DragOver="TabDropZone_DragOver"
+                                                                Drop="RegularTabItem_Drop"
+                                                                MouseLeftButtonUp="TabItem_MouseLeftButtonUp"
+                                                                MouseDown="TabItem_MouseDown"
+                                                                ContextMenuOpening="TabItem_ContextMenuOpening">
+                                                            <Border.RenderTransform>
+                                                                <TransformGroup>
+                                                                    <ScaleTransform ScaleX="1" ScaleY="1" />
+                                                                    <TranslateTransform X="0" Y="0" />
+                                                                </TransformGroup>
+                                                            </Border.RenderTransform>
+                                                            <Border.ToolTip>
+                                                                <ToolTip Content="{Binding}" ContentTemplate="{StaticResource TabHoverPreviewTemplate}"
+                                                                         Padding="0" Background="Transparent" BorderThickness="0" HasDropShadow="True" />
+                                                            </Border.ToolTip>
+                                                            <Border.ContextMenu>
+                                                                <ContextMenu />
+                                                            </Border.ContextMenu>
+                                                            <Border.Style>
+                                                                <Style TargetType="Border">
+                                                                    <Setter Property="Background" Value="Transparent" />
+                                                                    <Setter Property="BorderBrush" Value="Transparent" />
+                                                                    <Setter Property="BorderThickness" Value="1" />
+                                                                    <Style.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter Property="Background" Value="{DynamicResource BgChromeHoverBrush}" />
+                                                                            <Setter Property="BorderBrush" Value="{DynamicResource BorderHairlineBrush}" />
+                                                                        </Trigger>
+                                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                            <Setter Property="Background" Value="Transparent" />
+                                                                            <Setter Property="BorderBrush" Value="Transparent" />
+                                                                        </DataTrigger>
+                                                                        <DataTrigger Binding="{Binding IsSleeping}" Value="True">
+                                                                            <Setter Property="Opacity" Value="0.62" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                        <Grid VerticalAlignment="Center">
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="*" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                                <ColumnDefinition Width="Auto" />
+                                                            </Grid.ColumnDefinitions>
+                                                            <Grid x:Name="TopFaviconHost" Grid.Column="0" Width="14" Height="14" VerticalAlignment="Center" RenderTransformOrigin="0.5,0.5">
+                                                                <Border CornerRadius="3"
+                                                                        Background="{DynamicResource BgElevatedBrush}"
+                                                                        Visibility="{Binding HasFavicon, Converter={StaticResource InverseBoolToVis}}">
+                                                                    <TextBlock Text="{Binding Monogram}"
+                                                                               FontSize="8.5"
+                                                                               FontWeight="SemiBold"
+                                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                               HorizontalAlignment="Center"
+                                                                               VerticalAlignment="Center" />
+                                                                </Border>
+                                                                <Image Source="{Binding FaviconImage}"
+                                                                       Width="14"
+                                                                       Height="14"
+                                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                                       Visibility="{Binding HasFavicon, Converter={StaticResource BoolToVis}}" />
+                                                            </Grid>
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{Binding Title}"
+                                                                       FontSize="12"
+                                                                       Margin="7,0,6,0"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center">
+                                                                <TextBlock.Style>
+                                                                    <Style TargetType="TextBlock">
+                                                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsMouseOver, ElementName=TopTabRow}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </TextBlock.Style>
+                                                            </TextBlock>
+                                                            <Button Grid.Column="2"
+                                                                    Tag="{Binding}"
+                                                                    Click="TabAudioMute_Click"
+                                                                    MinWidth="18"
+                                                                    MinHeight="18"
+                                                                    Padding="2,0"
+                                                                    Margin="0,0,2,0"
+                                                                    ToolTip="Mute / Unmute Tab"
+                                                                    Style="{StaticResource TabMuteButtonStyle}" />
+                                                            <Button Grid.Column="3"
+                                                                    MinWidth="18"
+                                                                    MinHeight="18"
+                                                                    Tag="{Binding}"
+                                                                    Click="CloseTabButton_Click">
+                                                                <Button.Style>
+                                                                    <Style TargetType="Button" BasedOn="{StaticResource TabCloseButtonStyle}">
+                                                                        <Setter Property="FontSize" Value="8" />
+                                                                        <Setter Property="Opacity" Value="0" />
+                                                                        <Setter Property="IsHitTestVisible" Value="False" />
+                                                                        <Style.Triggers>
+                                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                <Setter Property="IsHitTestVisible" Value="True" />
+                                                                                <DataTrigger.EnterActions>
+                                                                                    <BeginStoryboard><Storyboard FillBehavior="Stop"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" /></Storyboard></BeginStoryboard>
+                                                                                </DataTrigger.EnterActions>
+                                                                            </DataTrigger>
+                                                                            <DataTrigger Binding="{Binding IsMouseOver, ElementName=TopTabRow}" Value="True">
+                                                                                <Setter Property="Opacity" Value="1" />
+                                                                                <Setter Property="IsHitTestVisible" Value="True" />
+                                                                                <DataTrigger.EnterActions>
+                                                                                    <BeginStoryboard><Storyboard FillBehavior="Stop"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" /></Storyboard></BeginStoryboard>
+                                                                                </DataTrigger.EnterActions>
+                                                                            </DataTrigger>
+                                                                        </Style.Triggers>
+                                                                    </Style>
+                                                                </Button.Style>
+                                                            </Button>
                                                         </Grid>
-                                                        <TextBlock Grid.Column="1"
-                                                                   Text="{Binding Title}"
-                                                                   FontSize="12"
-                                                                   Margin="7,0,6,0"
-                                                                   TextTrimming="CharacterEllipsis"
-                                                                   VerticalAlignment="Center">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=TopTabRow}" Value="True">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                        <Button Grid.Column="2"
-                                                                Tag="{Binding}"
-                                                                Click="TabAudioMute_Click"
-                                                                MinWidth="18"
-                                                                MinHeight="18"
-                                                                Padding="2,0"
-                                                                Margin="0,0,2,0"
-                                                                ToolTip="Mute / Unmute Tab"
-                                                                Style="{StaticResource TabMuteButtonStyle}" />
-                                                        <Button Grid.Column="3"
-                                                                MinWidth="18"
-                                                                MinHeight="18"
-                                                                Tag="{Binding}"
-                                                                Click="CloseTabButton_Click">
-                                                            <Button.Style>
-                                                                <Style TargetType="Button" BasedOn="{StaticResource TabCloseButtonStyle}">
-                                                                    <Setter Property="FontSize" Value="8" />
-                                                                    <Setter Property="Opacity" Value="0" />
-                                                                    <Setter Property="IsHitTestVisible" Value="False" />
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding IsActive}" Value="True">
-                                                                            <Setter Property="Opacity" Value="1" />
-                                                                            <Setter Property="IsHitTestVisible" Value="True" />
-                                                                            <DataTrigger.EnterActions>
-                                                                                <BeginStoryboard><Storyboard FillBehavior="Stop"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" /></Storyboard></BeginStoryboard>
-                                                                            </DataTrigger.EnterActions>
-                                                                        </DataTrigger>
-                                                                        <DataTrigger Binding="{Binding IsMouseOver, ElementName=TopTabRow}" Value="True">
-                                                                            <Setter Property="Opacity" Value="1" />
-                                                                            <Setter Property="IsHitTestVisible" Value="True" />
-                                                                            <DataTrigger.EnterActions>
-                                                                                <BeginStoryboard><Storyboard FillBehavior="Stop"><DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" /></Storyboard></BeginStoryboard>
-                                                                            </DataTrigger.EnterActions>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </Button.Style>
-                                                        </Button>
-                                                    </Grid>
-                                                </Border>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </Grid>
-                            </ScrollViewer>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        </Grid>
+                                        <Button x:Name="TopNewTabBtn"
+                                                Content="&#xE710;"
+                                                ToolTip="New Tab (Ctrl+T)"
+                                                Style="{StaticResource PlusRotateButtonStyle}"
+                                                FontSize="10.5"
+                                                Margin="3,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Click="NewTab_Click" />
+                                    </StackPanel>
+                                </ScrollViewer>
                             </DockPanel>
                         </Grid>
 
@@ -1241,24 +1229,52 @@
                                              PreviewKeyDown="TopOmniboxInput_PreviewKeyDown" />
                                 </Grid>
 
-                                <!-- Clear 'X' Button -->
-                                <Button x:Name="TopOmniboxClearBtn"
-                                        Grid.Column="2"
-                                        Style="{StaticResource MinimalIconButtonStyle}"
-                                        Focusable="False"
-                                        VerticalAlignment="Center"
-                                        Click="TopOmniboxClearBtn_Click"
-                                        ToolTip="Clear address"
-                                        Visibility="Collapsed"
-                                        MinWidth="22"
-                                        MinHeight="22"
-                                        Padding="2"
-                                        Margin="2,0,2,0">
-                                    <TextBlock Text="&#xE711;"
-                                               FontFamily="{StaticResource IconFont}"
-                                               FontSize="10"
-                                               Foreground="{DynamicResource TextMutedBrush}" />
-                                </Button>
+                                <!-- Right Omnibox Controls: Zoom Indicator Pill + Clear 'X' -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button x:Name="TopZoomBtn"
+                                            Style="{StaticResource MinimalIconButtonStyle}"
+                                            Focusable="False"
+                                            VerticalAlignment="Center"
+                                            Click="TopZoomBtn_Click"
+                                            ToolTip="Page zoom (click to adjust or reset)"
+                                            Visibility="Collapsed"
+                                            MinWidth="24"
+                                            MinHeight="22"
+                                            Padding="6,1"
+                                            Margin="2,0,2,0">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="&#xE8A3;"
+                                                       FontFamily="{StaticResource IconFont}"
+                                                       FontSize="10.5"
+                                                       Foreground="{DynamicResource FocusRingBrush}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,4,0" />
+                                            <TextBlock x:Name="TopZoomText"
+                                                       Text="100%"
+                                                       FontFamily="{StaticResource MonoFont}"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
+                                    </Button>
+
+                                    <Button x:Name="TopOmniboxClearBtn"
+                                            Style="{StaticResource MinimalIconButtonStyle}"
+                                            Focusable="False"
+                                            VerticalAlignment="Center"
+                                            Click="TopOmniboxClearBtn_Click"
+                                            ToolTip="Clear address"
+                                            Visibility="Collapsed"
+                                            MinWidth="22"
+                                            MinHeight="22"
+                                            Padding="2"
+                                            Margin="2,0,2,0">
+                                        <TextBlock Text="&#xE711;"
+                                                   FontFamily="{StaticResource IconFont}"
+                                                   FontSize="10"
+                                                   Foreground="{DynamicResource TextMutedBrush}" />
+                                    </Button>
+                                </StackPanel>
                             </Grid>
                         </Border>
 
@@ -1403,6 +1419,192 @@
                             </Border>
                         </Popup>
 
+                        <!-- Top-Right Downloads Details Popup -->
+                        <Popup x:Name="DownloadsPopup"
+                               PlacementTarget="{Binding ElementName=DownloadsBtn}"
+                               Placement="Bottom"
+                               HorizontalOffset="-300"
+                               VerticalOffset="6"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               Closed="DownloadsPopup_Closed">
+                            <Border Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="14"
+                                    Width="348">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="5" Opacity="0.28" />
+                                </Border.Effect>
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="Downloads" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <TextBlock x:Name="DownloadsPopupSummaryText"
+                                                       Text="Recent downloads"
+                                                       FontSize="11"
+                                                       Foreground="{DynamicResource TextMutedBrush}" />
+                                        </StackPanel>
+                                        <Button Grid.Column="1"
+                                                Content="All Downloads"
+                                                Style="{StaticResource PillButtonStyle}"
+                                                Padding="9,4"
+                                                FontSize="11.5"
+                                                Margin="8,0,4,0"
+                                                VerticalAlignment="Center"
+                                                Click="StatusDownloadBtn_Click" />
+                                        <Button Grid.Column="2"
+                                                Content="&#xE711;"
+                                                FontFamily="{StaticResource IconFont}"
+                                                FontSize="9.5"
+                                                ToolTip="Close"
+                                                Style="{StaticResource MinimalIconButtonStyle}"
+                                                MinWidth="24"
+                                                MinHeight="24"
+                                                Padding="0"
+                                                VerticalAlignment="Center"
+                                                Click="DownloadsPopupClose_Click" />
+                                    </Grid>
+
+                                    <Border Height="1" Background="{DynamicResource BorderHairlineBrush}" Margin="0,0,0,10" />
+
+                                    <TextBlock x:Name="DownloadsPopupEmptyText"
+                                               Text="No downloads yet in this session."
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextMutedBrush}"
+                                               HorizontalAlignment="Center"
+                                               Margin="0,10,0,10"
+                                               Visibility="Collapsed" />
+
+                                    <ScrollViewer MaxHeight="320" VerticalScrollBarVisibility="Auto">
+                                        <ItemsControl x:Name="DownloadsPopupList">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border Background="{DynamicResource BgElevatedBrush}"
+                                                            BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="8"
+                                                            Padding="10,8"
+                                                            Margin="0,0,0,6">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding FileName}"
+                                                                       FontSize="12"
+                                                                       FontWeight="Medium"
+                                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       ToolTip="{Binding FileName}" />
+                                                            <TextBlock Text="{Binding ProgressLabel}"
+                                                                       FontSize="11"
+                                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                                       Margin="0,2,0,0" />
+                                                            <ProgressBar Value="{Binding ProgressPercent, Mode=OneWay}"
+                                                                         Maximum="100"
+                                                                         Height="4"
+                                                                         Margin="0,6,0,0"
+                                                                         Background="{DynamicResource BgCardBrush}"
+                                                                         Foreground="{DynamicResource FocusRingBrush}"
+                                                                         Visibility="{Binding ShowProgressBar, Converter={StaticResource BoolToVis}}" />
+                                                            <StackPanel Orientation="Horizontal"
+                                                                        HorizontalAlignment="Right"
+                                                                        Margin="0,6,0,0">
+                                                                <Button Content="Pause" Tag="{Binding}"
+                                                                        Style="{StaticResource PillButtonStyle}"
+                                                                        Padding="8,3" FontSize="11" Margin="0,0,5,0"
+                                                                        Visibility="{Binding CanPause, Converter={StaticResource BoolToVis}}"
+                                                                        Click="DownloadsPopupPause_Click" />
+                                                                <Button Content="Resume" Tag="{Binding}"
+                                                                        Style="{StaticResource PillButtonStyle}"
+                                                                        Padding="8,3" FontSize="11" Margin="0,0,5,0"
+                                                                        Visibility="{Binding CanResume, Converter={StaticResource BoolToVis}}"
+                                                                        Click="DownloadsPopupResume_Click" />
+                                                                <Button Content="Cancel" Tag="{Binding}"
+                                                                        Style="{StaticResource DangerPillButtonStyle}"
+                                                                        Padding="8,3" FontSize="11" Margin="0,0,5,0"
+                                                                        Visibility="{Binding CanCancel, Converter={StaticResource BoolToVis}}"
+                                                                        Click="DownloadsPopupCancel_Click" />
+                                                                <Button Content="Open" Tag="{Binding}"
+                                                                        Style="{StaticResource PrimaryPillButtonStyle}"
+                                                                        Padding="9,3" FontSize="11" Margin="0,0,5,0"
+                                                                        Visibility="{Binding IsCompleted, Converter={StaticResource BoolToVis}}"
+                                                                        Click="DownloadsPopupOpen_Click" />
+                                                                <Button Content="Folder" Tag="{Binding}"
+                                                                        Style="{StaticResource PillButtonStyle}"
+                                                                        Padding="8,3" FontSize="11"
+                                                                        Visibility="{Binding IsCompleted, Converter={StaticResource BoolToVis}}"
+                                                                        Click="DownloadsPopupFolder_Click" />
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </ScrollViewer>
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+
+                        <!-- Page Zoom Indicator & Quick Controls Popup -->
+                        <Popup x:Name="ZoomPopup"
+                               PlacementTarget="{Binding ElementName=TopZoomBtn}"
+                               Placement="Bottom"
+                               VerticalOffset="6"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               Closed="ZoomPopup_Closed">
+                            <Border Background="{DynamicResource BgCardBrush}"
+                                    BorderBrush="{DynamicResource BorderHairlineBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,8"
+                                    MouseEnter="ZoomPopup_MouseEnter"
+                                    MouseLeave="ZoomPopup_MouseLeave">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="5" Opacity="0.28" />
+                                </Border.Effect>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="&#xE8A3;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource FocusRingBrush}"
+                                               VerticalAlignment="Center"
+                                               Margin="2,0,8,0" />
+                                    <TextBlock x:Name="ZoomPopupPercentText"
+                                               Text="100%"
+                                               FontFamily="{StaticResource MonoFont}"
+                                               FontSize="12"
+                                               FontWeight="SemiBold"
+                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                               MinWidth="42"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0" />
+                                    <Button Content="−"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            MinWidth="28" Height="26" Padding="0"
+                                            ToolTip="Zoom Out (Ctrl+-)"
+                                            Margin="0,0,4,0"
+                                            Click="ZoomPopupOut_Click" />
+                                    <Button Content="Reset"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            Height="26" Padding="10,0" FontSize="11.5"
+                                            ToolTip="Reset Zoom (Ctrl+0)"
+                                            Margin="0,0,4,0"
+                                            Click="ZoomPopupReset_Click" />
+                                    <Button Content="+"
+                                            Style="{StaticResource PillButtonStyle}"
+                                            MinWidth="28" Height="26" Padding="0"
+                                            ToolTip="Zoom In (Ctrl++)"
+                                            Click="ZoomPopupIn_Click" />
+                                </StackPanel>
+                            </Border>
+                        </Popup>
+
                         <!-- Right Action Cluster (+ Sidebar-mode Caption Controls) -->
                         <StackPanel x:Name="TopRightCluster" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                             <Button x:Name="BookmarkStarBtn"
@@ -1478,11 +1680,35 @@
                                     Click="ExtensionsBtn_Click" />
 
                             <Button x:Name="DownloadsBtn"
-                                    Content="&#xE896;"
                                     Style="{StaticResource HeliumChromeIconButtonStyle}"
                                     ToolTip="Downloads (Ctrl+J)"
                                     Margin="0,0,6,0"
-                                    Click="DownloadsBtn_Click" />
+                                    Click="DownloadsBtn_Click">
+                                <Grid Width="26" Height="26">
+                                    <TextBlock Text="&#xE896;"
+                                               FontFamily="{StaticResource IconFont}"
+                                               FontSize="12"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                    <ProgressBar x:Name="DownloadsBtnProgressBar"
+                                                 Height="2"
+                                                 Maximum="100"
+                                                 VerticalAlignment="Bottom"
+                                                 Margin="4,0,4,2"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 Foreground="{DynamicResource FocusRingBrush}"
+                                                 Visibility="Collapsed" />
+                                    <Ellipse x:Name="DownloadsActiveDot"
+                                             Width="5.5"
+                                             Height="5.5"
+                                             Fill="{DynamicResource FocusRingBrush}"
+                                             HorizontalAlignment="Right"
+                                             VerticalAlignment="Top"
+                                             Margin="0,3,3,0"
+                                             Visibility="Collapsed" />
+                                </Grid>
+                            </Button>
 
                             <Button x:Name="TopSpaceBadgeBtn"
                                     Style="{StaticResource ButtonInteractionStyle}"
@@ -1742,9 +1968,40 @@
                     </Grid>
                 </Border>
 
+                <!-- NON-OVERLAPPING UPDATE AVAILABLE BAR -->
+                <Border x:Name="UpdateAvailableBar"
+                        Grid.Row="6"
+                        Visibility="Collapsed"
+                        Margin="4,0,6,4"
+                        CornerRadius="8"
+                        Background="{DynamicResource BgCardBrush}"
+                        BorderBrush="{DynamicResource BorderHairlineBrush}"
+                        BorderThickness="1"
+                        Padding="12,6">
+                    <Border.RenderTransform>
+                        <TranslateTransform x:Name="UpdateAvailableTranslate" Y="0" />
+                    </Border.RenderTransform>
+                    <Grid>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Ellipse Width="7" Height="7" Fill="{DynamicResource FocusRingBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
+                            <TextBlock x:Name="UpdateBannerText"
+                                       Text="A new Search Browser update is available."
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="UpdateBannerActionBtn" Content="Install Update" Style="{StaticResource PrimaryPillButtonStyle}"
+                                    Padding="10,4" Margin="0,0,6,0" Click="UpdateBannerInstall_Click" />
+                            <Button Content="Later" Style="{StaticResource PillButtonStyle}"
+                                    Padding="10,4" Click="UpdateBannerDismiss_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
                 <!-- HELIUM FRAMED BROWSER STAGE (hosts persistent BrowserPaneHosts, split up to 4 panes) -->
                 <Border x:Name="StageFrameBorder"
-                        Grid.Row="6"
+                        Grid.Row="7"
                         Margin="4,0,6,6"
                         CornerRadius="8"
                         Background="{DynamicResource BgCanvasBrush}"
@@ -1769,59 +2026,6 @@
                                 </Border.RenderTransform>
                             </Border>
                         </Border>
-                    </Grid>
-                </Border>
-
-                <!-- NON-OVERLAPPING INLINE DOWNLOAD TOAST BAR -->
-                <Border x:Name="DownloadToastBar"
-                        Grid.Row="7"
-                        Visibility="Collapsed"
-                        Margin="4,0,6,6"
-                        CornerRadius="8"
-                        Background="{DynamicResource BgCardBrush}"
-                        BorderBrush="{DynamicResource BorderHairlineBrush}"
-                        BorderThickness="1"
-                        Padding="12,6">
-                    <Border.RenderTransform>
-                        <TranslateTransform x:Name="DownloadToastTranslate" Y="0" />
-                    </Border.RenderTransform>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="150" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
-                            <TextBlock Text="&#xE896;" FontFamily="{StaticResource IconFont}" FontSize="14"
-                                       Foreground="{DynamicResource FocusRingBrush}" Margin="0,0,8,0" VerticalAlignment="Center" />
-                            <TextBlock x:Name="DownloadToastTitleText" FontSize="12.5" FontWeight="Medium"
-                                       Foreground="{DynamicResource TextPrimaryBrush}" MaxWidth="280"
-                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,10,0" />
-                            <TextBlock x:Name="DownloadToastProgressText" FontSize="11.5"
-                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
-                        </StackPanel>
-                        <ProgressBar x:Name="DownloadToastProgressBar"
-                                     Grid.Column="1"
-                                     Maximum="100" Height="5" VerticalAlignment="Center" Margin="0,0,12,0"
-                                     Background="{DynamicResource BgElevatedBrush}"
-                                     Foreground="{DynamicResource FocusRingBrush}" />
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="DownloadToastPauseBtn" Content="Pause" Style="{StaticResource PillButtonStyle}"
-                                    Padding="9,4" Margin="0,0,5,0" Visibility="Collapsed" Click="DownloadToastPause_Click" />
-                            <Button x:Name="DownloadToastResumeBtn" Content="Resume" Style="{StaticResource PillButtonStyle}"
-                                    Padding="9,4" Margin="0,0,5,0" Visibility="Collapsed" Click="DownloadToastResume_Click" />
-                            <Button x:Name="DownloadToastCancelBtn" Content="Cancel" Style="{StaticResource DangerPillButtonStyle}"
-                                    Padding="9,4" Margin="0,0,5,0" Visibility="Collapsed" Click="DownloadToastCancel_Click" />
-                            <Button x:Name="DownloadToastOpenBtn" Content="Open" Style="{StaticResource PrimaryPillButtonStyle}"
-                                    Padding="10,4" Margin="0,0,5,0" Visibility="Collapsed" Click="DownloadToastOpen_Click" />
-                            <Button x:Name="DownloadToastFolderBtn" Content="Folder" Style="{StaticResource PillButtonStyle}"
-                                    Padding="9,4" Margin="0,0,5,0" Visibility="Collapsed" Click="DownloadToastFolder_Click" />
-                            <Button Content="All Downloads" Style="{StaticResource PillButtonStyle}"
-                                    Padding="9,4" Margin="0,0,5,0" Click="StatusDownloadBtn_Click" />
-                            <Button Content="&#xE711;" FontFamily="{StaticResource IconFont}" FontSize="9.5" ToolTip="Dismiss"
-                                    Style="{StaticResource MinimalIconButtonStyle}"
-                                    MinWidth="24" MinHeight="24" Padding="0" Click="DownloadToastDismiss_Click" />
-                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>

@@ -14,6 +14,8 @@ namespace SearchBrowser.Controls;
 public partial class NewTabView : UserControl
 {
     public event EventHandler<string>? NavigateRequested;
+    public event EventHandler<AppUpdateService.ReleaseCheckResult>? UpdateActionRequested;
+    public event EventHandler? UpdateDismissRequested;
 
     private readonly DispatcherTimer _clockTimer;
     private Space? _space;
@@ -21,6 +23,7 @@ public partial class NewTabView : UserControl
     private IEnumerable<BookmarkItem>? _bookmarks;
     private AppSettings _settings = new();
     private bool _isPrivate;
+    private AppUpdateService.ReleaseCheckResult? _availableUpdate;
     private CancellationTokenSource? _suggestCts;
     private bool _isUpdatingText;
     private int _prevLength;
@@ -63,9 +66,9 @@ public partial class NewTabView : UserControl
         ClockText.Text = now.ToString("h:mm tt").ToLowerInvariant();
         GreetingText.Text = now.Hour switch
         {
-            < 12 => "Good morning",
-            < 17 => "Hello there",
-            _ => "Good evening"
+            < 12 => "Good morning, baby",
+            < 17 => "Hello there, baby",
+            _ => "Good evening, baby"
         };
     }
 
@@ -77,7 +80,44 @@ public partial class NewTabView : UserControl
             _suggestCts?.Cancel();
             _suggestCts?.Dispose();
             _suggestCts = null;
+            UpdateReleaseState(null);
         }
+    }
+
+    public void UpdateReleaseState(AppUpdateService.ReleaseCheckResult? release)
+    {
+        if (_isPrivate || release == null || !release.Success || !release.UpdateAvailable)
+        {
+            _availableUpdate = null;
+            UpdatePillBorder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _availableUpdate = release;
+        var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new release" : release.LatestVersion;
+        UpdatePillText.Text = $"Search Browser {versionLabel} is available (current v{AppUpdateService.CurrentVersion})";
+        UpdatePillActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
+            ? $"Install {versionLabel}"
+            : "Open Release";
+
+        if (UpdatePillBorder.Visibility != Visibility.Visible)
+        {
+            UpdatePillBorder.Visibility = Visibility.Visible;
+            if (IsLoaded)
+                AnimationHelper.FadeInSlideUp(UpdatePillBorder, UpdatePillTranslate, fromY: 12, toY: 0, ms: 180);
+        }
+    }
+
+    private void UpdatePillAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_availableUpdate != null)
+            UpdateActionRequested?.Invoke(this, _availableUpdate);
+    }
+
+    private void UpdatePillDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        UpdatePillBorder.Visibility = Visibility.Collapsed;
+        UpdateDismissRequested?.Invoke(this, EventArgs.Empty);
     }
 
     public void RefreshData(Space space, IEnumerable<HistoryEntry>? history, AppSettings? settings = null, long totalAdsBlocked = 0, IEnumerable<BookmarkItem>? bookmarks = null)
@@ -564,7 +604,7 @@ public partial class NewTabView : UserControl
                 seenTitles.Add(s);
             }
 
-            Dispatcher.Invoke(() =>
+            _ = Dispatcher.BeginInvoke(() =>
             {
                 if (ct.IsCancellationRequested || !string.Equals(HeroSearchInput.Text.Trim(), query, StringComparison.Ordinal))
                     return;

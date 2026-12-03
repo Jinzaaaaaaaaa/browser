@@ -90,6 +90,7 @@ public sealed class DownloadItem : ObservableObject
                 OnPropertyChanged(nameof(CanResume));
                 OnPropertyChanged(nameof(CanCancel));
                 OnPropertyChanged(nameof(IsCompleted));
+                OnPropertyChanged(nameof(ShowProgressBar));
             }
         }
     }
@@ -144,6 +145,9 @@ public sealed class DownloadItem : ObservableObject
 
     [JsonIgnore]
     public bool IsCompleted => State == DownloadState.Completed;
+
+    [JsonIgnore]
+    public bool ShowProgressBar => State is DownloadState.InProgress or DownloadState.Paused;
 
     public void Pause() => _pauseAction?.Invoke();
     public void Resume() => _resumeAction?.Invoke();

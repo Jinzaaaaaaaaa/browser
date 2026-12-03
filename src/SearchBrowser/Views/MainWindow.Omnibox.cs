@@ -600,22 +600,22 @@ public partial class MainWindow : Window
             }
         }
 
-        // 5. History (filter noisy auth/verification URLs and duplicates)
+        // 5. History (filter noisy auth/verification URLs and duplicates; _app.History is newest-first)
         if (!_isPrivate)
         {
-            var historyMatches = _app.History
-                .Where(h => !string.IsNullOrWhiteSpace(h.Url) &&
-                            !h.Url.StartsWith("search://", StringComparison.OrdinalIgnoreCase) &&
-                            !SearchSuggestionService.IsNoisyAuthUrl(h.Url) &&
-                            ((h.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
-                             h.Url.Contains(query, StringComparison.OrdinalIgnoreCase)))
-                .OrderByDescending(h => h.VisitedUtc)
-                .ToList();
-
             int addedHistory = 0;
-            foreach (var h in historyMatches)
+            foreach (var h in _app.History)
             {
-                if (addedHistory >= 4) break;
+                if (string.IsNullOrWhiteSpace(h.Url) ||
+                    h.Url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                bool matches = (h.Title?.Contains(query, StringComparison.OrdinalIgnoreCase) == true) ||
+                               h.Url.Contains(query, StringComparison.OrdinalIgnoreCase);
+                if (!matches || SearchSuggestionService.IsNoisyAuthUrl(h.Url))
+                    continue;
 
                 var cleanT = SearchSuggestionService.CleanSuggestionTitle(string.IsNullOrWhiteSpace(h.Title) ? h.Url : h.Title);
                 var cleanSub = SearchSuggestionService.CleanDisplayUrl(h.Url);
@@ -634,6 +634,7 @@ public partial class MainWindow : Window
                     CanRemove = true
                 });
                 addedHistory++;
+                if (addedHistory >= 4) break;
             }
         }
 

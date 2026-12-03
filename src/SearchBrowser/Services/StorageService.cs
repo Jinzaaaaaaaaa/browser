@@ -672,6 +672,11 @@ public sealed class StorageService
     public List<DownloadItem> LoadDownloads()
     {
         var list = LoadJson<List<DownloadItem>>(DownloadsPath) ?? [];
+        foreach (var item in list)
+        {
+            if (item.State is DownloadState.InProgress or DownloadState.Paused)
+                item.State = DownloadState.Interrupted;
+        }
         return list.OrderByDescending(d => d.StartedUtc).Take(200).ToList();
     }
 

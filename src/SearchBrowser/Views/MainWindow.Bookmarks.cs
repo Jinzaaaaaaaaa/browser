@@ -118,7 +118,7 @@ public partial class MainWindow : Window
             var img = await _app.Favicons.FetchAndCacheAsync(host, googleUrl);
             if (img != null)
             {
-                Dispatcher.Invoke(() => item.FaviconImage = img);
+                _ = Dispatcher.BeginInvoke(() => item.FaviconImage = img);
                 return;
             }
 
@@ -126,7 +126,7 @@ public partial class MainWindow : Window
             var ddgImg = await _app.Favicons.FetchAndCacheAsync(host, ddgUrl);
             if (ddgImg != null)
             {
-                Dispatcher.Invoke(() => item.FaviconImage = ddgImg);
+                _ = Dispatcher.BeginInvoke(() => item.FaviconImage = ddgImg);
                 return;
             }
 

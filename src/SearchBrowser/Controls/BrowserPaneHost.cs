@@ -37,7 +37,13 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private string? _pendingUrl;
     private string? _currentDocumentHost;
     private string? _pendingHttpsFallbackUrl;
+    private string? _upgradedFromNavigateTarget;
     private string? _bypassHttpsOnceUrl;
+    private bool _bypassHttpsForPendingNavigate;
+    private ulong? _bypassHttpsNavigationId;
+    private string? _autoFallbackDownloadUrl;
+    private string? _pendingDownloadHintUrl;
+    private DateTime _pendingDownloadHintExpiresUtc;
     private string? _lastNavigatedUrl;
     private string? _activeErrorUrl;
     private bool _hasActiveError;
@@ -54,6 +60,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private bool _consoleRuntimeEnabled;
     private bool _disposed;
     private int _adBlockNotifyPending;
+    private int _pendingBlockedCount;
     private readonly Queue<DateTime> _recentPopupRequests = new();
     private readonly SemaphoreSlim _permissionPromptGate = new(1, 1);
     private readonly CancellationTokenSource _lifetime = new();
@@ -92,6 +99,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     public event EventHandler? TogglePiPRequested;
     public event EventHandler? ToggleZapperRequested;
     public event EventHandler<(string Host, string Username, string Password)>? PasswordSavePromptRequested;
+    public event EventHandler<AppUpdateService.ReleaseCheckResult>? UpdateRequested;
+    public event EventHandler<double>? ZoomChanged;
 
     public BrowserPaneHost(App app, Space space, BrowserTab tab, bool isPrivate = false)
     {
@@ -184,7 +193,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _newTabView = new NewTabView();
         _newTabView.SetPrivateMode(_isPrivate);
         _newTabView.NavigateRequested += (_, raw) => NavigateInputRequested?.Invoke(this, raw);
+        _newTabView.UpdateActionRequested += (_, rel) => UpdateRequested?.Invoke(this, rel);
+        _newTabView.UpdateDismissRequested += (_, _) => _app.DismissUpdateNotification();
         _contentHost.Children.Add(_newTabView);
+
+        _app.UpdateAvailable += App_UpdateAvailable;
+        _app.UpdateBannerDismissalChanged += App_UpdateBannerDismissalChanged;
 
         _errorView = new NavigationErrorView { Visibility = Visibility.Collapsed };
         _errorView.RetryRequested += (_, _) => Reload();
@@ -276,6 +290,25 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     public void RefreshNewTabData()
     {
         _newTabView.RefreshData(_space, _app.History, _app.Settings, _app.Session.TotalAdsBlocked, _app.Bookmarks);
+        _newTabView.UpdateReleaseState(_isPrivate || _app.UpdateBannerDismissed ? null : _app.AvailableUpdate);
+    }
+
+    private void App_UpdateAvailable(object? sender, AppUpdateService.ReleaseCheckResult release)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_disposed)
+                _newTabView.UpdateReleaseState(_isPrivate || _app.UpdateBannerDismissed ? null : release);
+        });
+    }
+
+    private void App_UpdateBannerDismissalChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_disposed)
+                _newTabView.UpdateReleaseState(_isPrivate || _app.UpdateBannerDismissed ? null : _app.AvailableUpdate);
+        });
     }
 
     public void UpdateSplitHeaderLabels()
@@ -294,7 +327,11 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             ClearErrorState();
             _hoverStatusPopup.IsOpen = false;
             _pendingHttpsFallbackUrl = null;
+            _upgradedFromNavigateTarget = null;
             _bypassHttpsOnceUrl = null;
+            _bypassHttpsForPendingNavigate = false;
+            _bypassHttpsNavigationId = null;
+            _autoFallbackDownloadUrl = null;
             Tab.Url = "search://newtab";
             Tab.Title = "New Tab";
             Tab.DisplayHost = "New Tab";
@@ -321,15 +358,18 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         WakeIfSleeping();
         ClearErrorState();
 
-        if (!string.Equals(url, _bypassHttpsOnceUrl, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(url, _bypassHttpsOnceUrl, StringComparison.OrdinalIgnoreCase) &&
+            !_bypassHttpsForPendingNavigate)
         {
             var cleaned = WebViewPrivacyPolicyService.CleanNavigationUrl(url, _app.Settings, out bool mod, out bool upgraded);
             _pendingHttpsFallbackUrl = upgraded ? url : null;
+            _upgradedFromNavigateTarget = upgraded ? cleaned : null;
             if (mod) url = cleaned;
         }
         else
         {
             _pendingHttpsFallbackUrl = null;
+            _upgradedFromNavigateTarget = null;
         }
 
         _lastNavigatedUrl = url;
@@ -387,6 +427,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             };
             _webView.PreviewKeyDown += WebView_KeyDown;
             _webView.KeyDown += WebView_KeyDown;
+            _webView.ZoomFactorChanged += WebView_ZoomFactorChanged;
             _webView.PreviewMouseDown += (_, _) => PaneFocused?.Invoke(this, EventArgs.Empty);
             _webView.GotFocus += (_, _) => PaneFocused?.Invoke(this, EventArgs.Empty);
             _contentHost.Children.Add(_webView);
@@ -430,6 +471,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             core.IsMuted = Tab.IsMuted;
 
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildLinkPeekScript(_app.Settings.PeekModifier));
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildDownloadLinkHintScript());
             _spellCheckScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(WebViewPrivacyPolicyService.BuildSpellCheckScript(_app.Settings.SpellCheckingEnabled));
             if (!_isPrivate)
                 await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildPasswordCaptureScript());
@@ -509,12 +551,18 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                     blockSource);
             }
 
-            Tab.BlockedCount++;
+            System.Threading.Interlocked.Increment(ref _pendingBlockedCount);
             if (System.Threading.Interlocked.Exchange(ref _adBlockNotifyPending, 1) == 0)
             {
-                Dispatcher.BeginInvoke(() =>
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
                 {
                     System.Threading.Interlocked.Exchange(ref _adBlockNotifyPending, 0);
+                    var delta = System.Threading.Interlocked.Exchange(ref _pendingBlockedCount, 0);
+                    if (_disposed)
+                        return;
+
+                    if (delta > 0)
+                        Tab.BlockedCount += delta;
                     AdBlocked?.Invoke(this, EventArgs.Empty);
                 });
             }
@@ -624,6 +672,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 .WaitAsync(TimeSpan.FromSeconds(20), _lifetime.Token);
             if (_disposed || target._disposed || core == null)
                 return;
+            if (IsPendingDownloadHint(e.Uri))
+                target.MarkPendingDownloadHint(e.Uri);
             e.NewWindow = core;
             fulfilled = true;
         }
@@ -654,17 +704,43 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _permissionDocumentVersion++;
         _downloadClaimedNavigation = false;
 
+        if (!string.Equals(e.Uri, _upgradedFromNavigateTarget, StringComparison.OrdinalIgnoreCase))
+            _pendingHttpsFallbackUrl = null;
+        _upgradedFromNavigateTarget = null;
+
+        if (_bypassHttpsForPendingNavigate)
+        {
+            _bypassHttpsForPendingNavigate = false;
+            _bypassHttpsNavigationId = e.NavigationId;
+        }
+        else if (_bypassHttpsNavigationId.HasValue && _bypassHttpsNavigationId.Value != e.NavigationId)
+        {
+            _bypassHttpsNavigationId = null;
+        }
+
         ClearErrorState();
         _hoverStatusPopup.IsOpen = false;
         if (_webView != null && !Tab.IsNewTabPage)
             _webView.Visibility = Visibility.Visible;
 
-        if (!string.IsNullOrEmpty(e.Uri) &&
-            !string.Equals(e.Uri, _bypassHttpsOnceUrl, StringComparison.OrdinalIgnoreCase))
+        bool bypassHttps = _bypassHttpsNavigationId == e.NavigationId ||
+                           (!string.IsNullOrEmpty(e.Uri) &&
+                            string.Equals(e.Uri, _bypassHttpsOnceUrl, StringComparison.OrdinalIgnoreCase));
+        if (!string.IsNullOrEmpty(e.Uri) && !bypassHttps)
         {
             WebViewPrivacyPolicyService.CleanNavigationUrl(e.Uri, _app.Settings, out _, out bool upgraded);
             if (upgraded)
                 _pendingHttpsFallbackUrl = e.Uri;
+        }
+
+        if (_isPopup &&
+            (string.IsNullOrEmpty(Tab.Url) || Tab.Url.Equals("about:blank", StringComparison.OrdinalIgnoreCase)) &&
+            WebViewPrivacyPolicyService.IsSafeHttpUrl(e.Uri))
+        {
+            Tab.Url = e.Uri;
+            Tab.DisplayHost = SearchEngineService.GetDisplayHost(e.Uri);
+            Tab.Monogram = SearchEngineService.GetMonogram(Tab.Title, e.Uri);
+            UpdateSplitHeaderLabels();
         }
 
         _lastNavigatedUrl = e.Uri;
@@ -701,11 +777,14 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private void CleanMainDocumentRequestUrl(CoreWebView2WebResourceRequestedEventArgs e)
     {
         var originalUrl = e.Request.Uri;
+        var bypassUrl = _bypassHttpsNavigationId.HasValue && _pendingDocumentNavigationId == _bypassHttpsNavigationId
+            ? originalUrl
+            : _bypassHttpsOnceUrl;
         var cleanedUrl = WebViewPrivacyPolicyService.TryCleanMainDocumentRequestUrl(
             e,
             _app.Settings,
             out bool upgraded,
-            _bypassHttpsOnceUrl);
+            bypassUrl);
         if (cleanedUrl == null)
             return;
 
@@ -824,8 +903,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         bool downloadClaimed = _downloadClaimedNavigation;
         _downloadClaimedNavigation = false;
-        bool abortedForDownload = !e.IsSuccess && downloadClaimed &&
-            e.WebErrorStatus is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.OperationCanceled;
+        bool abortedForDownload = !e.IsSuccess && downloadClaimed;
 
         if (!e.IsSuccess && !abortedForDownload && !_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
             _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, e.WebErrorStatus.ToString());
@@ -838,11 +916,25 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         var pendingFallback = _pendingHttpsFallbackUrl;
         _pendingHttpsFallbackUrl = null;
         var bypassedUrl = _bypassHttpsOnceUrl;
+        bool wasBypassedNavigation = _bypassHttpsNavigationId == e.NavigationId ||
+                                     (!string.IsNullOrEmpty(bypassedUrl) &&
+                                      string.Equals(bypassedUrl, _lastNavigatedUrl, StringComparison.OrdinalIgnoreCase));
         _bypassHttpsOnceUrl = null;
+        _bypassHttpsForPendingNavigate = false;
+        if (_bypassHttpsNavigationId == e.NavigationId)
+            _bypassHttpsNavigationId = null;
 
         if (e.IsSuccess)
         {
+            _autoFallbackDownloadUrl = null;
             ClearErrorState();
+            if (_isPopup && downloadClaimed &&
+                (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase)))
+            {
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
             if (_webView != null && !Tab.IsNewTabPage)
                 _webView.Visibility = Visibility.Visible;
 
@@ -855,6 +947,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
         else if (abortedForDownload)
         {
+            _autoFallbackDownloadUrl = null;
             ClearErrorState();
             if (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
             {
@@ -877,29 +970,53 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
         else if (!string.IsNullOrEmpty(pendingFallback) && NavigationErrorFormatter.IsHttpsUpgradeFailure(e.WebErrorStatus))
         {
+            if (IsDownloadFallbackCandidate(pendingFallback) &&
+                !string.Equals(_autoFallbackDownloadUrl, pendingFallback, StringComparison.OrdinalIgnoreCase))
+            {
+                _autoFallbackDownloadUrl = pendingFallback;
+                NavigateBypassingHttpsOnce(pendingFallback);
+                return;
+            }
+
+            _autoFallbackDownloadUrl = null;
             _activeErrorUsedHttpBypass = false;
             ShowErrorState(NavigationErrorFormatter.Format(e.WebErrorStatus, pendingFallback, isHttpsUpgradeWarning: true));
         }
         else if (NavigationErrorFormatter.ShouldShowErrorPage(e.WebErrorStatus, e.HttpStatusCode, downloadClaimed))
         {
+            _autoFallbackDownloadUrl = null;
             var failedUrl = !string.IsNullOrEmpty(_lastNavigatedUrl)
                 ? _lastNavigatedUrl
                 : (!string.IsNullOrEmpty(_pendingDocumentNavigationUrl) ? _pendingDocumentNavigationUrl : Tab.Url);
-            _activeErrorUsedHttpBypass = !string.IsNullOrEmpty(bypassedUrl) &&
-                string.Equals(bypassedUrl, failedUrl, StringComparison.OrdinalIgnoreCase);
+            _activeErrorUsedHttpBypass = wasBypassedNavigation;
             ShowErrorState(NavigationErrorFormatter.Format(e.WebErrorStatus, failedUrl, isHttpsUpgradeWarning: false));
+        }
+        else
+        {
+            _autoFallbackDownloadUrl = null;
         }
     }
 
     private void Core_ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+        if (e.ProcessFailedKind is
+            CoreWebView2ProcessFailedKind.RenderProcessExited or
+            CoreWebView2ProcessFailedKind.RenderProcessUnresponsive or
+            CoreWebView2ProcessFailedKind.BrowserProcessExited)
         {
             Tab.IsLoading = false;
             _activeErrorUsedHttpBypass = false;
             var url = !string.IsNullOrWhiteSpace(Tab.Url) && !Tab.IsNewTabPage
                 ? Tab.Url
                 : (_lastNavigatedUrl ?? string.Empty);
+
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+            {
+                if (!_isPrivate)
+                    _app.EnvironmentManager.InvalidateSpaceEnvironment(_space);
+                TearDownWebView();
+            }
+
             ShowErrorState(NavigationErrorFormatter.FormatProcessCrash(url));
         }
     }
@@ -1094,27 +1211,60 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _downloadClaimedNavigation = true;
         e.Handled = true;
         var op = e.DownloadOperation;
+        var app = _app;
+        var resultPath = e.ResultFilePath ?? string.Empty;
+        var fileName = string.IsNullOrWhiteSpace(resultPath) ? "download" : Path.GetFileName(resultPath);
         if (_isPrivate)
         {
-            var fileName = Path.GetFileName(e.ResultFilePath);
-            op.StateChanged += (_, _) =>
+            void PrivateStateChanged(object? s, object args)
             {
-                if (op.State == CoreWebView2DownloadState.Completed)
+                try
                 {
-                    Dispatcher.BeginInvoke(() =>
-                        StatusTextChanged?.Invoke(this, $"Private download complete: {fileName}"));
+                    var state = op.State;
+                    if (state is CoreWebView2DownloadState.Completed or CoreWebView2DownloadState.Interrupted)
+                    {
+                        op.StateChanged -= PrivateStateChanged;
+                        if (state == CoreWebView2DownloadState.Completed)
+                        {
+                            app.Dispatcher.BeginInvoke(() =>
+                            {
+                                if (!_disposed)
+                                    StatusTextChanged?.Invoke(this, $"Private download complete: {fileName}");
+                            });
+                        }
+                    }
                 }
-            };
+                catch
+                {
+                    op.StateChanged -= PrivateStateChanged;
+                }
+            }
+
+            op.StateChanged += PrivateStateChanged;
             return;
+        }
+
+        string downloadUrl = string.Empty;
+        long totalBytes = 0;
+        long initialBytes = 0;
+        try
+        {
+            downloadUrl = op.Uri ?? string.Empty;
+            totalBytes = (long)(op.TotalBytesToReceive ?? 0);
+            initialBytes = op.BytesReceived;
+        }
+        catch
+        {
+            // Ignore metadata read issues on short-lived download objects.
         }
 
         var item = new DownloadItem
         {
-            FileName = Path.GetFileName(e.ResultFilePath),
-            FullPath = e.ResultFilePath,
-            Url = op.Uri,
-            TotalBytes = (long)(op.TotalBytesToReceive ?? 0),
-            BytesReceived = op.BytesReceived,
+            FileName = fileName,
+            FullPath = resultPath,
+            Url = downloadUrl,
+            TotalBytes = totalBytes,
+            BytesReceived = initialBytes,
             State = DownloadState.InProgress
         };
         item.PauseAction = () =>
@@ -1123,6 +1273,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             {
                 item.State = DownloadState.Paused;
                 op.Pause();
+                app.QueueSaveDownloads();
             }
             catch { }
         };
@@ -1134,6 +1285,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 {
                     op.Resume();
                     item.State = DownloadState.InProgress;
+                    app.QueueSaveDownloads();
                 }
             }
             catch { }
@@ -1144,39 +1296,87 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             {
                 item.State = DownloadState.Cancelled;
                 op.Cancel();
+                app.QueueSaveDownloads();
             }
             catch { }
         };
-        _app.Downloads.Insert(0, item);
+        app.Downloads.Insert(0, item);
 
-        op.BytesReceivedChanged += (_, _) =>
-        {
-            Dispatcher.BeginInvoke(() =>
-            {
-                item.BytesReceived = op.BytesReceived;
-                item.TotalBytes = (long)(op.TotalBytesToReceive ?? (ulong)item.TotalBytes);
-            });
-        };
+        long lastProgressTick = 0;
+        int progressDispatchPending = 0;
 
-        op.StateChanged += (_, _) =>
+        void BytesReceivedHandler(object? s, object args)
         {
-            Dispatcher.BeginInvoke(() =>
+            var now = Environment.TickCount64;
+            if (now - Volatile.Read(ref lastProgressTick) < 100)
+                return;
+            if (Interlocked.Exchange(ref progressDispatchPending, 1) != 0)
+                return;
+
+            app.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
             {
-                item.BytesReceived = op.BytesReceived;
-                item.State = op.State switch
+                Interlocked.Exchange(ref progressDispatchPending, 0);
+                Volatile.Write(ref lastProgressTick, Environment.TickCount64);
+                try
                 {
-                    CoreWebView2DownloadState.Completed => DownloadState.Completed,
-                    CoreWebView2DownloadState.Interrupted when
-                        op.InterruptReason == CoreWebView2DownloadInterruptReason.UserPaused ||
-                        (op.CanResume && item.State == DownloadState.Paused) => DownloadState.Paused,
-                    CoreWebView2DownloadState.Interrupted when
-                        op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled &&
-                        !op.CanResume => DownloadState.Cancelled,
-                    CoreWebView2DownloadState.Interrupted => DownloadState.Interrupted,
-                    _ => DownloadState.InProgress
-                };
+                    if (item.State is DownloadState.Completed or DownloadState.Cancelled)
+                        return;
+                    item.BytesReceived = op.BytesReceived;
+                    if (op.TotalBytesToReceive is ulong total && total > 0)
+                        item.TotalBytes = (long)total;
+                }
+                catch
+                {
+                    // Download operation may already be finalized or disposed.
+                }
             });
-        };
+        }
+
+        void StateChangedHandler(object? s, object args)
+        {
+            app.Dispatcher.BeginInvoke(() =>
+            {
+                try
+                {
+                    item.BytesReceived = op.BytesReceived;
+                    if (op.TotalBytesToReceive is ulong total && total > 0)
+                        item.TotalBytes = (long)total;
+
+                    var nextState = op.State switch
+                    {
+                        CoreWebView2DownloadState.Completed => DownloadState.Completed,
+                        CoreWebView2DownloadState.Interrupted when
+                            op.InterruptReason == CoreWebView2DownloadInterruptReason.UserPaused ||
+                            (op.CanResume && item.State == DownloadState.Paused) => DownloadState.Paused,
+                        CoreWebView2DownloadState.Interrupted when
+                            op.InterruptReason == CoreWebView2DownloadInterruptReason.UserCanceled &&
+                            !op.CanResume => DownloadState.Cancelled,
+                        CoreWebView2DownloadState.Interrupted => DownloadState.Interrupted,
+                        _ => DownloadState.InProgress
+                    };
+                    item.State = nextState;
+
+                    if (nextState is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Interrupted)
+                    {
+                        op.BytesReceivedChanged -= BytesReceivedHandler;
+                        op.StateChanged -= StateChangedHandler;
+                    }
+
+                    app.QueueSaveDownloads();
+                }
+                catch
+                {
+                    op.BytesReceivedChanged -= BytesReceivedHandler;
+                    op.StateChanged -= StateChangedHandler;
+                    if (item.State == DownloadState.InProgress)
+                        item.State = DownloadState.Interrupted;
+                    app.QueueSaveDownloads();
+                }
+            });
+        }
+
+        op.BytesReceivedChanged += BytesReceivedHandler;
+        op.StateChanged += StateChangedHandler;
     }
 
     private void Core_StatusBarTextChanged(object? sender, object e)
@@ -1380,6 +1580,19 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 case "link-peek":
                     // Page messages cannot prove a user gesture. Peek opens through a user-initiated native NewWindowRequested event.
                     break;
+                case "download-link-clicked":
+                    if (sender is CoreWebView2 dlCore)
+                    {
+                        var dlOrigin = PermissionService.NormalizeOrigin(e.Source);
+                        var docOrigin = PermissionService.NormalizeOrigin(dlCore.Source);
+                        if (dlOrigin != null && string.Equals(dlOrigin, docOrigin, StringComparison.OrdinalIgnoreCase))
+                        {
+                            var href = root.TryGetProperty("href", out var h) ? h.GetString() : null;
+                            if (WebViewPrivacyPolicyService.IsSafeHttpUrl(href))
+                                MarkPendingDownloadHint(href!);
+                        }
+                    }
+                    break;
                 case "zap-add":
                     if (!IsZapperActive)
                         return;
@@ -1439,6 +1652,55 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _app.Storage.LogError("QueryGenericCosmeticRules", ex);
         }
     }
+
+    private static string BuildDownloadLinkHintScript()
+    {
+        return """
+            (() => {
+                if (window.__searchDownloadHintInstalled) return;
+                window.__searchDownloadHintInstalled = true;
+                document.addEventListener('click', (e) => {
+                    if (!e.isTrusted || e.button !== 0) return;
+                    const anchor = e.target?.closest?.('a[href][download]');
+                    if (!anchor) return;
+                    const href = anchor.href;
+                    if (!href || (!href.startsWith('http://') && !href.startsWith('https://'))) return;
+                    try {
+                        window.chrome?.webview?.postMessage({
+                            type: 'download-link-clicked',
+                            href
+                        });
+                    } catch {}
+                }, true);
+            })();
+            """;
+    }
+
+    internal void MarkPendingDownloadHint(string url)
+    {
+        _pendingDownloadHintUrl = url;
+        _pendingDownloadHintExpiresUtc = DateTime.UtcNow.AddSeconds(15);
+    }
+
+    private bool IsPendingDownloadHint(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url) || string.IsNullOrWhiteSpace(_pendingDownloadHintUrl))
+            return false;
+        if (DateTime.UtcNow > _pendingDownloadHintExpiresUtc)
+        {
+            _pendingDownloadHintUrl = null;
+            return false;
+        }
+        if (string.Equals(url, _pendingDownloadHintUrl, StringComparison.OrdinalIgnoreCase))
+            return true;
+        return Uri.TryCreate(url, UriKind.Absolute, out var a) &&
+               Uri.TryCreate(_pendingDownloadHintUrl, UriKind.Absolute, out var b) &&
+               string.Equals(a.Host, b.Host, StringComparison.OrdinalIgnoreCase) &&
+               string.Equals(a.PathAndQuery, b.PathAndQuery, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private bool IsDownloadFallbackCandidate(string url) =>
+        UrlPrivacyService.IsLikelyDownloadUrl(url) || IsPendingDownloadHint(url);
 
     private static string BuildLinkPeekScript(string peekModifier)
     {
@@ -1623,6 +1885,20 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         Tab.ZoomFactor = Math.Clamp(Math.Round(zoom, 2), 0.25, 5.0);
         if (_webView != null)
             _webView.ZoomFactor = Tab.ZoomFactor;
+        ZoomChanged?.Invoke(this, Tab.ZoomFactor);
+    }
+
+    private void WebView_ZoomFactorChanged(object? sender, EventArgs e)
+    {
+        if (_disposed || _webView == null)
+            return;
+
+        double clamped = Math.Clamp(Math.Round(_webView.ZoomFactor, 2), 0.25, 5.0);
+        if (Math.Abs(Tab.ZoomFactor - clamped) >= 0.005)
+        {
+            Tab.ZoomFactor = clamped;
+            ZoomChanged?.Invoke(this, clamped);
+        }
     }
 
     public async Task<bool> ToggleReadingModeAsync(bool isDarkTheme)
@@ -1892,6 +2168,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     public void NavigateBypassingHttpsOnce(string httpUrl)
     {
         _bypassHttpsOnceUrl = httpUrl;
+        _bypassHttpsForPendingNavigate = true;
         _ = NavigateAsync(httpUrl);
     }
 
@@ -1953,56 +2230,79 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             return;
         _disposed = true;
         _lifetime.Cancel();
+        _app.UpdateAvailable -= App_UpdateAvailable;
+        _app.UpdateBannerDismissalChanged -= App_UpdateBannerDismissalChanged;
+        TearDownWebView();
+    }
 
+    private void TearDownWebView()
+    {
         _cspRuleInterceptor?.Dispose();
         _cspRuleInterceptor = null;
+        _initTask = null;
+        _spellCheckScriptId = null;
+
+        if (_consoleEventReceiver != null)
+        {
+            try { _consoleEventReceiver.DevToolsProtocolEventReceived -= Core_RuntimeConsoleAPICalled; } catch { }
+            _consoleEventReceiver = null;
+        }
+        _consoleRuntimeEnabled = false;
+        _webResourceResponseDiagnosticsAttached = false;
+
+        _hoverStatusPopup.IsOpen = false;
 
         if (_webView != null)
         {
             _webView.PreviewKeyDown -= WebView_KeyDown;
             _webView.KeyDown -= WebView_KeyDown;
-            if (_webView.CoreWebView2 != null)
+            _webView.ZoomFactorChanged -= WebView_ZoomFactorChanged;
+            try
             {
                 var core = _webView.CoreWebView2;
-                foreach (var scriptId in _preloadedAdBlockScripts.Values)
+                if (core != null)
                 {
-                    try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
-                }
-                _preloadedAdBlockScripts.Clear();
-                foreach (var scriptId in _adBlockNavigationScripts.Values.SelectMany(scripts => scripts.Values))
-                {
-                    try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
-                }
-                _adBlockNavigationScripts.Clear();
-                core.WebResourceRequested -= Core_WebResourceRequested;
-                if (_webResourceResponseDiagnosticsAttached)
+                    foreach (var scriptId in _preloadedAdBlockScripts.Values)
+                    {
+                        try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                    }
+                    foreach (var scriptId in _adBlockNavigationScripts.Values.SelectMany(scripts => scripts.Values))
+                    {
+                        try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                    }
+                    core.WebResourceRequested -= Core_WebResourceRequested;
                     core.WebResourceResponseReceived -= Core_WebResourceResponseReceived;
-                core.DOMContentLoaded -= Core_DOMContentLoaded;
-                core.NewWindowRequested -= Core_NewWindowRequested;
-                core.WindowCloseRequested -= Core_WindowCloseRequested;
-                core.NavigationStarting -= Core_NavigationStarting;
-                core.SourceChanged -= Core_SourceChanged;
-                core.HistoryChanged -= Core_HistoryChanged;
-                core.DocumentTitleChanged -= Core_DocumentTitleChanged;
-                core.NavigationCompleted -= Core_NavigationCompleted;
-                core.ProcessFailed -= Core_ProcessFailed;
-                core.FaviconChanged -= Core_FaviconChanged;
-                core.IsDocumentPlayingAudioChanged -= Core_IsDocumentPlayingAudioChanged;
-                core.DownloadStarting -= Core_DownloadStarting;
-                core.ContainsFullScreenElementChanged -= Core_ContainsFullScreenElementChanged;
-                core.WebMessageReceived -= Core_WebMessageReceived;
-                core.PermissionRequested -= Core_PermissionRequested;
-                core.ContextMenuRequested -= Core_ContextMenuRequested;
-                core.StatusBarTextChanged -= Core_StatusBarTextChanged;
+                    core.DOMContentLoaded -= Core_DOMContentLoaded;
+                    core.NewWindowRequested -= Core_NewWindowRequested;
+                    core.WindowCloseRequested -= Core_WindowCloseRequested;
+                    core.NavigationStarting -= Core_NavigationStarting;
+                    core.SourceChanged -= Core_SourceChanged;
+                    core.HistoryChanged -= Core_HistoryChanged;
+                    core.DocumentTitleChanged -= Core_DocumentTitleChanged;
+                    core.NavigationCompleted -= Core_NavigationCompleted;
+                    core.ProcessFailed -= Core_ProcessFailed;
+                    core.FaviconChanged -= Core_FaviconChanged;
+                    core.IsDocumentPlayingAudioChanged -= Core_IsDocumentPlayingAudioChanged;
+                    core.DownloadStarting -= Core_DownloadStarting;
+                    core.ContainsFullScreenElementChanged -= Core_ContainsFullScreenElementChanged;
+                    core.WebMessageReceived -= Core_WebMessageReceived;
+                    core.PermissionRequested -= Core_PermissionRequested;
+                    core.ContextMenuRequested -= Core_ContextMenuRequested;
+                    core.StatusBarTextChanged -= Core_StatusBarTextChanged;
+                }
             }
-            _hoverStatusPopup.IsOpen = false;
-            if (_consoleEventReceiver != null)
+            catch
             {
-                _consoleEventReceiver.DevToolsProtocolEventReceived -= Core_RuntimeConsoleAPICalled;
-                _consoleEventReceiver = null;
+                // Ignore COM/CoreWebView2 errors when tearing down after a browser process exit.
             }
-            _webView.Dispose();
-            _webView = null;
+            finally
+            {
+                _preloadedAdBlockScripts.Clear();
+                _adBlockNavigationScripts.Clear();
+                _contentHost.Children.Remove(_webView);
+                try { _webView.Dispose(); } catch { }
+                _webView = null;
+            }
         }
     }
 

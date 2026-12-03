@@ -21,6 +21,13 @@ public partial class App : Application
 
     private CancellationTokenSource? _pipeCts;
     private int _themeAnimationGeneration;
+    private readonly object _asyncSaveIoLock = new();
+    private CancellationTokenSource? _historyDebounceCts;
+    private CancellationTokenSource? _downloadsDebounceCts;
+    private List<HistoryEntry>? _pendingHistorySnapshot;
+    private List<DownloadItem>? _pendingDownloadsSnapshot;
+    private long _historySaveGeneration;
+    private long _downloadsSaveGeneration;
     public StorageService Storage { get; private set; } = null!;
     public FilterListService FilterLists { get; private set; } = null!;
     public AdBlockService AdBlock { get; private set; } = null!;
@@ -35,8 +42,12 @@ public partial class App : Application
     public ObservableCollection<DownloadItem> Downloads { get; } = [];
     public ObservableCollection<BookmarkItem> Bookmarks { get; } = [];
     public bool RecoveredFromCrash { get; private set; }
+    public AppUpdateService.ReleaseCheckResult? AvailableUpdate { get; private set; }
+    public bool UpdateBannerDismissed { get; private set; }
 
     public event Action<bool>? ThemeChanged;
+    public event EventHandler<AppUpdateService.ReleaseCheckResult>? UpdateAvailable;
+    public event EventHandler? UpdateBannerDismissalChanged;
 
     public bool IsDarkTheme => !string.Equals(Settings?.Theme, "Light", StringComparison.OrdinalIgnoreCase);
 
@@ -113,7 +124,7 @@ public partial class App : Application
         }
         foreach (var d in Storage.LoadDownloads())
             Downloads.Add(d);
-        Downloads.CollectionChanged += (_, _) => Storage.SaveDownloads(Downloads);
+        Downloads.CollectionChanged += (_, _) => QueueSaveDownloads();
 
         ApplyTheme(Settings.Theme, persist: false);
         MotionSettings.Sync(Settings.EnableAnimations);
@@ -124,6 +135,38 @@ public partial class App : Application
         var mainWindow = new MainWindow(this, isPrivate: false, initialSpace: null, initialUrl: launchUrl);
         MainWindow = mainWindow;
         mainWindow.Show();
+
+        _ = CheckForReleaseUpdatesOnStartupAsync();
+    }
+
+    public void DismissUpdateNotification()
+    {
+        if (UpdateBannerDismissed)
+            return;
+
+        UpdateBannerDismissed = true;
+        UpdateBannerDismissalChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private async Task CheckForReleaseUpdatesOnStartupAsync()
+    {
+        try
+        {
+            var repo = AppUpdateService.GetConfiguredReleaseRepository();
+            if (AppUpdateService.IsPlaceholderReleaseRepository(repo))
+                return;
+
+            var rel = await AppUpdateService.CheckLatestReleaseAsync();
+            if (!rel.Success || !rel.UpdateAvailable)
+                return;
+
+            AvailableUpdate = rel;
+            _ = Dispatcher.BeginInvoke(() => UpdateAvailable?.Invoke(this, rel));
+        }
+        catch
+        {
+            // Ignore offline/network errors on silent startup check
+        }
     }
 
     private async Task InitializeFilterListsAsync()
@@ -144,6 +187,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        FlushPendingStorageWrites();
         Storage?.MarkCleanShutdown();
         _pipeCts?.Cancel();
         _pipeCts?.Dispose();
@@ -353,7 +397,7 @@ public partial class App : Application
         if (History.Count > 5000)
             History.RemoveRange(5000, History.Count - 5000);
 
-        Storage.SaveHistory(History);
+        QueueSaveHistory();
     }
 
     public void ClearHistoryRange(TimeSpan? range)
@@ -367,7 +411,11 @@ public partial class App : Application
             var cutoff = DateTime.UtcNow - range.Value;
             History.RemoveAll(h => h.VisitedUtc >= cutoff);
         }
-        Storage.SaveHistory(History);
+        _historyDebounceCts?.Cancel();
+        Interlocked.Increment(ref _historySaveGeneration);
+        Volatile.Write(ref _pendingHistorySnapshot, null);
+        lock (_asyncSaveIoLock)
+            Storage.SaveHistory(History);
     }
 
     public bool SaveBookmarks()
@@ -377,7 +425,140 @@ public partial class App : Application
 
     public void SaveDownloads()
     {
-        Storage.SaveDownloads(Downloads);
+        _downloadsDebounceCts?.Cancel();
+        Interlocked.Increment(ref _downloadsSaveGeneration);
+        Volatile.Write(ref _pendingDownloadsSnapshot, null);
+        lock (_asyncSaveIoLock)
+            Storage.SaveDownloads(Downloads);
+    }
+
+    public void QueueSaveDownloads()
+    {
+        if (Storage == null)
+            return;
+
+        var snapshot = Downloads
+            .OrderByDescending(d => d.StartedUtc)
+            .Take(200)
+            .Select(d => new DownloadItem
+            {
+                Id = d.Id,
+                FileName = d.FileName,
+                FullPath = d.FullPath,
+                Url = d.Url,
+                BytesReceived = d.BytesReceived,
+                TotalBytes = d.TotalBytes,
+                State = d.State,
+                StartedUtc = d.StartedUtc
+            })
+            .ToList();
+
+        var generation = Interlocked.Increment(ref _downloadsSaveGeneration);
+        Volatile.Write(ref _pendingDownloadsSnapshot, snapshot);
+        _downloadsDebounceCts?.Cancel();
+        _downloadsDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _downloadsDebounceCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(500, token);
+                var toSave = Interlocked.Exchange(ref _pendingDownloadsSnapshot, null);
+                if (toSave != null)
+                {
+                    lock (_asyncSaveIoLock)
+                    {
+                        if (generation == Volatile.Read(ref _downloadsSaveGeneration))
+                            Storage.SaveDownloads(toSave);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Coalesced into a newer queued save or flushed directly.
+            }
+            catch (Exception ex)
+            {
+                Storage.LogError("QueueSaveDownloads", ex);
+            }
+        });
+    }
+
+    public void QueueSaveHistory()
+    {
+        if (Storage == null)
+            return;
+
+        var snapshot = History
+            .Take(5000)
+            .Select(h => new HistoryEntry
+            {
+                Url = h.Url,
+                Title = h.Title,
+                VisitedUtc = h.VisitedUtc,
+                SpaceId = h.SpaceId
+            })
+            .ToList();
+
+        var generation = Interlocked.Increment(ref _historySaveGeneration);
+        Volatile.Write(ref _pendingHistorySnapshot, snapshot);
+        _historyDebounceCts?.Cancel();
+        _historyDebounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _historyDebounceCts = cts;
+        var token = cts.Token;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1500, token);
+                var toSave = Interlocked.Exchange(ref _pendingHistorySnapshot, null);
+                if (toSave != null)
+                {
+                    lock (_asyncSaveIoLock)
+                    {
+                        if (generation == Volatile.Read(ref _historySaveGeneration))
+                            Storage.SaveHistory(toSave);
+                    }
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // Coalesced into a newer queued save or flushed directly.
+            }
+            catch (Exception ex)
+            {
+                Storage.LogError("QueueSaveHistory", ex);
+            }
+        });
+    }
+
+    public void FlushPendingStorageWrites()
+    {
+        if (Storage == null)
+            return;
+
+        _historyDebounceCts?.Cancel();
+        _historyDebounceCts?.Dispose();
+        _historyDebounceCts = null;
+        _downloadsDebounceCts?.Cancel();
+        _downloadsDebounceCts?.Dispose();
+        _downloadsDebounceCts = null;
+
+        var pendingHistory = Interlocked.Exchange(ref _pendingHistorySnapshot, null);
+        var pendingDownloads = Interlocked.Exchange(ref _pendingDownloadsSnapshot, null);
+
+        lock (_asyncSaveIoLock)
+        {
+            if (pendingHistory != null)
+                Storage.SaveHistory(pendingHistory);
+            if (pendingDownloads != null)
+                Storage.SaveDownloads(pendingDownloads);
+        }
     }
 
     private void App_DispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)

@@ -9,7 +9,7 @@
     <AssemblyName>SearchBrowser</AssemblyName>
     <RootNamespace>SearchBrowser</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <Product>Search Browser</Product>
     <Authors>Search Browser Contributors</Authors>
   </PropertyGroup>

@@ -265,7 +265,7 @@
 
             <!-- Greeting -->
             <TextBlock x:Name="GreetingText"
-                       Text="Good morning"
+                       Text="Good morning, baby"
                        FontSize="17"
                        FontWeight="Normal"
                        Foreground="{DynamicResource TextSecondaryBrush}"
@@ -273,5 +273,49 @@
                        Margin="0,10,0,0"
                        HorizontalAlignment="Center" />
         </StackPanel>
+
+        <!-- Update Available Pill -->
+        <Border x:Name="UpdatePillBorder"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,26"
+                CornerRadius="999"
+                Background="{DynamicResource BgCardBrush}"
+                BorderBrush="{DynamicResource BorderHairlineBrush}"
+                BorderThickness="1"
+                Padding="14,7">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="UpdatePillTranslate" Y="0" />
+            </Border.RenderTransform>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7"
+                         Fill="{DynamicResource FocusRingBrush}"
+                         VerticalAlignment="Center"
+                         Margin="0,0,9,0" />
+                <TextBlock x:Name="UpdatePillText"
+                           Text="Update available"
+                           FontSize="12"
+                           Foreground="{DynamicResource TextPrimaryBrush}"
+                           VerticalAlignment="Center"
+                           Margin="0,0,12,0" />
+                <Button x:Name="UpdatePillActionBtn"
+                        Content="Install Update"
+                        Style="{StaticResource PrimaryPillButtonStyle}"
+                        Padding="11,4"
+                        FontSize="11.5"
+                        Margin="0,0,6,0"
+                        Click="UpdatePillAction_Click" />
+                <Button Content="&#xE711;"
+                        FontFamily="{StaticResource IconFont}"
+                        FontSize="9.5"
+                        ToolTip="Dismiss"
+                        Style="{StaticResource MinimalIconButtonStyle}"
+                        MinWidth="22"
+                        MinHeight="22"
+                        Padding="0"
+                        Click="UpdatePillDismiss_Click" />
+            </StackPanel>
+        </Border>
     </Grid>
 </UserControl>

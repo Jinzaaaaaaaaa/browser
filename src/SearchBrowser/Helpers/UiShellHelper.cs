@@ -17,13 +17,23 @@ public static class UiShellHelper
         ".msc", ".scr", ".pif", ".cpl", ".hta", ".ps1", ".psm1", ".com", ".msi", ".msp"
     };
 
+    public static DependencyObject? GetParent(DependencyObject? current) => current switch
+    {
+        Visual or System.Windows.Media.Media3D.Visual3D => VisualTreeHelper.GetParent(current),
+        FrameworkContentElement fce => fce.Parent ?? ContentOperations.GetParent(fce),
+        ContentElement ce => ContentOperations.GetParent(ce),
+        not null => LogicalTreeHelper.GetParent(current),
+        null => null
+    };
+
     public static T? FindAncestor<T>(DependencyObject? current) where T : DependencyObject
     {
         while (current != null)
         {
             if (current is T match)
                 return match;
-            current = VisualTreeHelper.GetParent(current);
+
+            current = GetParent(current);
         }
 
         return null;

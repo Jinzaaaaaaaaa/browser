@@ -40,7 +40,7 @@ public static class NavigationErrorFormatter
         int httpStatusCode,
         bool downloadStarted = false)
     {
-        if (downloadStarted && status is CoreWebView2WebErrorStatus.ConnectionAborted or CoreWebView2WebErrorStatus.OperationCanceled)
+        if (downloadStarted)
             return false;
 
         if (status is CoreWebView2WebErrorStatus.OperationCanceled or

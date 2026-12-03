@@ -503,10 +503,10 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center" Margin="0,0,18,0">
-                                    <TextBlock x:Name="AppVersionText" Text="Search Browser v1.4.2"
+                                    <TextBlock x:Name="AppVersionText" Text="Search Browser v1.4.3"
                                                FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
                                     <TextBlock x:Name="UpdateStatusText"
-                                               Text="Manual checks only — Search Browser never auto-pings GitHub on startup."
+                                               Text="Checks GitHub Releases on startup and when you click Check for Updates."
                                                FontSize="11.5" Foreground="{DynamicResource TextMutedBrush}"
                                                TextWrapping="Wrap" Margin="0,2,0,0" />
                                 </StackPanel>

@@ -46,10 +46,17 @@ public partial class MainWindow : Window
     private int _topBarPillAnimVersion;
     private int _sidebarPillAnimVersion;
     private bool _isLoadingAnimating;
-    private DownloadItem? _toastDownload;
+    private readonly List<DownloadItem> _observedDownloads = [];
+    private readonly System.Collections.ObjectModel.ObservableCollection<DownloadItem> _popupDownloads = [];
+    private bool _hasUnseenCompletedDownload;
+    private bool _downloadsIndicatorPending;
+    private string? _downloadsDotBrushKey;
     private DateTime _lastSpaceSwipeUtc = DateTime.MinValue;
     private readonly DispatcherTimer _sleepTimer;
     private readonly DispatcherTimer _autosaveTimer;
+    private readonly DispatcherTimer _zoomPopupTimer;
+    private bool _zoomPopupAutoDismiss = true;
+    private bool _isZoomPopupHovered;
     private (string Host, string Username, string Password)? _pendingPasswordPrompt;
     private CancellationTokenSource? _omniboxSuggestCts;
     private bool _isUpdatingOmniboxFromTab;
@@ -88,7 +95,12 @@ public partial class MainWindow : Window
 
         RestoreWindowBounds();
         _app.ThemeChanged += OnThemeChanged;
+        _app.UpdateAvailable += OnAppUpdateAvailable;
+        _app.UpdateBannerDismissalChanged += OnAppUpdateBannerDismissalChanged;
         _app.Downloads.CollectionChanged += Downloads_CollectionChanged;
+        DownloadsPopupList.ItemsSource = _popupDownloads;
+        SyncDownloadsPopupList();
+        UpdateDownloadsToolbarIndicator();
 
         StateChanged += MainWindow_StateChanged;
         LocationChanged += (_, _) => CloseTransientStageOverlays();
@@ -108,6 +120,14 @@ public partial class MainWindow : Window
                 SaveSessionQuietly();
         };
         _autosaveTimer.Start();
+
+        _zoomPopupTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1700) };
+        _zoomPopupTimer.Tick += (_, _) =>
+        {
+            _zoomPopupTimer.Stop();
+            if (_zoomPopupAutoDismiss && !_isZoomPopupHovered && ZoomPopup.IsOpen)
+                ZoomPopup.IsOpen = false;
+        };
 
         InitializeWorkspace(initialUrl);
     }
@@ -170,6 +190,10 @@ public partial class MainWindow : Window
             CrashRecoveryBar.Visibility = Visibility.Visible;
             AnimationHelper.FadeInSlideDown(CrashRecoveryBar, CrashRecoveryTranslate, fromY: -14, toY: 0, ms: 200);
         }
+        if (!_isPrivate && !_app.UpdateBannerDismissed && _app.AvailableUpdate is { UpdateAvailable: true } availableRel)
+        {
+            ShowUpdateAvailableBanner(availableRel);
+        }
         if (_activeTab?.IsNewTabPage == true && _app.Settings.LayoutMode == BrowserLayoutMode.TopBar)
         {
             FocusTopOmnibox();
@@ -217,6 +241,15 @@ public partial class MainWindow : Window
     {
         if (DragGhostPopup.IsOpen)
             DragGhostPopup.IsOpen = false;
+        if (DownloadsPopup.IsOpen)
+            DownloadsPopup.IsOpen = false;
+        if (SiteSecurityPopup.IsOpen)
+            SiteSecurityPopup.IsOpen = false;
+        if (ZoomPopup.IsOpen)
+        {
+            _zoomPopupTimer.Stop();
+            ZoomPopup.IsOpen = false;
+        }
     }
 
     private void ClickThroughPopup_Opened(object? sender, EventArgs e)
@@ -537,7 +570,7 @@ public partial class MainWindow : Window
                 }
                 e.Handled = true;
             }
-            else if (normKey == Key.OemPlus)
+            else if (normKey is Key.OemPlus or Key.Add)
             {
                 if (_activeTab != null) ActivePane()?.SetZoom(_activeTab.ZoomFactor + 0.1);
                 e.Handled = true;
@@ -552,14 +585,17 @@ public partial class MainWindow : Window
                 e.Handled = true;
                 break;
             case Key.OemPlus:
+            case Key.Add:
                 if (_activeTab != null) ActivePane()?.SetZoom(_activeTab.ZoomFactor + 0.1);
                 e.Handled = true;
                 break;
             case Key.OemMinus:
+            case Key.Subtract:
                 if (_activeTab != null) ActivePane()?.SetZoom(_activeTab.ZoomFactor - 0.1);
                 e.Handled = true;
                 break;
             case Key.D0:
+            case Key.NumPad0:
                 if (_activeTab != null) ActivePane()?.SetZoom(1.0);
                 e.Handled = true;
                 break;
@@ -641,7 +677,7 @@ public partial class MainWindow : Window
         if (FindAncestor<Button>(source) != null)
             return;
 
-        for (var cur = source; cur != null; cur = VisualTreeHelper.GetParent(cur))
+        for (var cur = source; cur != null; cur = SearchBrowser.Helpers.UiShellHelper.GetParent(cur))
         {
             if (cur is FrameworkElement { Tag: BrowserTab })
                 return;
@@ -712,13 +748,6 @@ public partial class MainWindow : Window
         ToggleSidebar();
     }
 
-    private void TopStripSidebarBtn_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn)
-            AnimationHelper.PopElement(btn, 1.14, 0, 180);
-        ToggleSidebar();
-    }
-
     private void ExtensionsBtn_Click(object sender, RoutedEventArgs e)
     {
         AnimationHelper.PopElement(ExtensionsBtn, 1.15, 0, 190);
@@ -728,7 +757,13 @@ public partial class MainWindow : Window
     private void DownloadsBtn_Click(object sender, RoutedEventArgs e)
     {
         AnimationHelper.PopElement(DownloadsBtn, 1.15, 0, 190);
-        OpenSettings("Downloads");
+        if (DownloadsPopup.IsOpen)
+        {
+            DownloadsPopup.IsOpen = false;
+            return;
+        }
+
+        OpenDownloadsPopup();
     }
     private void ReaderBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -1635,77 +1670,241 @@ public partial class MainWindow : Window
 
     private void Downloads_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.NewItems != null)
+        Dispatcher.BeginInvoke(() =>
         {
-            foreach (DownloadItem d in e.NewItems)
+            if (_isClosing)
+                return;
+
+            SyncDownloadsPopupList();
+            if (e.NewItems != null && e.NewItems.Count > 0)
             {
-                Dispatcher.BeginInvoke(() => ShowDownloadToast(d));
+                foreach (DownloadItem d in e.NewItems)
+                    ObserveDownloadItem(d);
+
+                AnimationHelper.NudgeElement(DownloadsBtn, 0, 3.5, 220);
+                if (IsActive && IsVisible)
+                    OpenDownloadsPopup();
             }
-        }
+
+            UpdateDownloadsToolbarIndicator();
+        });
     }
 
-    private void ShowDownloadToast(DownloadItem item)
+    private void ObserveDownloadItem(DownloadItem item)
     {
-        if (_toastDownload != null)
-            _toastDownload.PropertyChanged -= ToastDownload_PropertyChanged;
+        if (_observedDownloads.Contains(item))
+            return;
 
-        _toastDownload = item;
-        _toastDownload.PropertyChanged += ToastDownload_PropertyChanged;
-        UpdateDownloadToastUi();
-        if (DownloadToastBar.Visibility != Visibility.Visible)
+        _observedDownloads.Add(item);
+        item.PropertyChanged += ObservedDownload_PropertyChanged;
+    }
+
+    private void ObservedDownload_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is not (
+            nameof(DownloadItem.State) or
+            nameof(DownloadItem.BytesReceived) or
+            nameof(DownloadItem.TotalBytes)))
         {
-            AnimationHelper.NudgeElement(DownloadsBtn, 0, 3.5, 220);
-            DownloadToastBar.Visibility = Visibility.Visible;
-            AnimationHelper.FadeInSlideUp(DownloadToastBar, DownloadToastTranslate, fromY: 20, toY: 0, ms: 220);
-        }
-    }
-
-    private void ToastDownload_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        Dispatcher.BeginInvoke(UpdateDownloadToastUi);
-    }
-
-    private void UpdateDownloadToastUi()
-    {
-        if (_toastDownload == null)
-        {
-            DownloadToastBar.Visibility = Visibility.Collapsed;
             return;
         }
 
-        DownloadToastTitleText.Text = _toastDownload.FileName;
-        DownloadToastProgressText.Text = _toastDownload.ProgressLabel;
-        DownloadToastProgressBar.Value = _toastDownload.ProgressPercent;
-        DownloadToastProgressBar.Visibility = _toastDownload.IsCompleted || _toastDownload.State == DownloadState.Cancelled
-            ? Visibility.Collapsed
-            : Visibility.Visible;
-
-        DownloadToastPauseBtn.Visibility = _toastDownload.CanPause ? Visibility.Visible : Visibility.Collapsed;
-        DownloadToastResumeBtn.Visibility = _toastDownload.CanResume ? Visibility.Visible : Visibility.Collapsed;
-        DownloadToastCancelBtn.Visibility = _toastDownload.CanCancel ? Visibility.Visible : Visibility.Collapsed;
-        DownloadToastOpenBtn.Visibility = _toastDownload.IsCompleted ? Visibility.Visible : Visibility.Collapsed;
-        DownloadToastFolderBtn.Visibility = _toastDownload.IsCompleted ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void DownloadToastPause_Click(object sender, RoutedEventArgs e) => _toastDownload?.Pause();
-    private void DownloadToastResume_Click(object sender, RoutedEventArgs e) => _toastDownload?.Resume();
-    private void DownloadToastCancel_Click(object sender, RoutedEventArgs e) => _toastDownload?.Cancel();
-
-    private void DownloadToastOpen_Click(object sender, RoutedEventArgs e)
-        => UiShellHelper.OpenDownloadedFileWithPrompt(this, _toastDownload?.FullPath, _app.Storage.LogError, "DownloadToastOpen_Click");
-
-    private void DownloadToastFolder_Click(object sender, RoutedEventArgs e)
-    {
-        if (_toastDownload != null && File.Exists(_toastDownload.FullPath))
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{_toastDownload.FullPath}\"") { UseShellExecute = true });
-    }
-
-    private void DownloadToastDismiss_Click(object sender, RoutedEventArgs e)
-    {
-        AnimationHelper.FadeOutSlideDown(DownloadToastBar, DownloadToastTranslate, fromY: 0, toY: 20, ms: 150, onCompleted: () =>
+        if (sender is DownloadItem d && e.PropertyName == nameof(DownloadItem.State))
         {
-            DownloadToastBar.Visibility = Visibility.Collapsed;
+            if (d.IsCompleted && !DownloadsPopup.IsOpen)
+                _hasUnseenCompletedDownload = true;
+
+            if (d.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Interrupted)
+            {
+                d.PropertyChanged -= ObservedDownload_PropertyChanged;
+                _observedDownloads.Remove(d);
+            }
+        }
+
+        if (_downloadsIndicatorPending)
+            return;
+
+        _downloadsIndicatorPending = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () =>
+        {
+            _downloadsIndicatorPending = false;
+            if (_isClosing)
+                return;
+
+            UpdateDownloadsToolbarIndicator();
         });
+    }
+
+    private void SyncDownloadsPopupList()
+    {
+        _popupDownloads.Clear();
+        foreach (var item in _app.Downloads.Take(8))
+        {
+            _popupDownloads.Add(item);
+            if (item.State is DownloadState.InProgress or DownloadState.Paused)
+                ObserveDownloadItem(item);
+        }
+
+        DownloadsPopupEmptyText.Visibility = _popupDownloads.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void SetDownloadsDotBrush(string key)
+    {
+        if (string.Equals(_downloadsDotBrushKey, key, StringComparison.Ordinal))
+            return;
+
+        _downloadsDotBrushKey = key;
+        DownloadsActiveDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, key);
+    }
+
+    private void UpdateDownloadsToolbarIndicator()
+    {
+        var active = _app.Downloads.Where(d => d.State is DownloadState.InProgress or DownloadState.Paused).ToList();
+        if (active.Count > 0)
+        {
+            var primary = active[0];
+            bool anyIndeterminate = active.All(d => d.TotalBytes <= 0);
+            DownloadsBtnProgressBar.IsIndeterminate = anyIndeterminate;
+            DownloadsBtnProgressBar.Value = anyIndeterminate ? 0 : active.Average(d => d.ProgressPercent);
+            DownloadsBtnProgressBar.Visibility = Visibility.Visible;
+            SetDownloadsDotBrush("FocusRingBrush");
+            DownloadsActiveDot.Visibility = Visibility.Visible;
+            DownloadsBtn.ToolTip = active.Count == 1
+                ? $"Downloading {primary.FileName} ({primary.ProgressLabel})"
+                : $"Downloads ({active.Count} active)";
+            DownloadsPopupSummaryText.Text = active.Count == 1
+                ? $"1 active · {primary.ProgressLabel}"
+                : $"{active.Count} active downloads";
+            return;
+        }
+
+        DownloadsBtnProgressBar.IsIndeterminate = false;
+        DownloadsBtnProgressBar.Visibility = Visibility.Collapsed;
+
+        if (_hasUnseenCompletedDownload)
+        {
+            SetDownloadsDotBrush("BadgeGreenBrush");
+            DownloadsActiveDot.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            DownloadsActiveDot.Visibility = Visibility.Collapsed;
+        }
+
+        DownloadsBtn.ToolTip = "Downloads (Ctrl+J)";
+        DownloadsPopupSummaryText.Text = _app.Downloads.Count == 0
+            ? "No downloads yet"
+            : $"{_app.Downloads.Count} total · Recent";
+    }
+
+    private void OpenDownloadsPopup()
+    {
+        _hasUnseenCompletedDownload = false;
+        SyncDownloadsPopupList();
+        UpdateDownloadsToolbarIndicator();
+        DownloadsPopup.IsOpen = true;
+        if (DownloadsPopup.Child is UIElement card)
+            AnimationHelper.AnimateEntrance(card, fromY: -5, fromScale: 0.98, ms: 145);
+    }
+
+    private void DownloadsPopup_Closed(object? sender, EventArgs e)
+    {
+        UpdateDownloadsToolbarIndicator();
+    }
+
+    private void DownloadsPopupClose_Click(object sender, RoutedEventArgs e)
+    {
+        DownloadsPopup.IsOpen = false;
+    }
+
+    private void DownloadsPopupPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item })
+            item.Pause();
+    }
+
+    private void DownloadsPopupResume_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item })
+            item.Resume();
+    }
+
+    private void DownloadsPopupCancel_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item })
+            item.Cancel();
+    }
+
+    private void DownloadsPopupOpen_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item })
+        {
+            DownloadsPopup.IsOpen = false;
+            UiShellHelper.OpenDownloadedFileWithPrompt(this, item.FullPath, _app.Storage.LogError, "DownloadsPopupOpen_Click");
+        }
+    }
+
+    private void DownloadsPopupFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: DownloadItem item } && File.Exists(item.FullPath))
+        {
+            DownloadsPopup.IsOpen = false;
+            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FullPath}\"") { UseShellExecute = true });
+        }
+    }
+
+    private void OnAppUpdateAvailable(object? sender, AppUpdateService.ReleaseCheckResult release)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (!_isClosing && !_isPrivate && !_app.UpdateBannerDismissed)
+                ShowUpdateAvailableBanner(release);
+        });
+    }
+
+    private void OnAppUpdateBannerDismissalChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (_isClosing || !_app.UpdateBannerDismissed || UpdateAvailableBar.Visibility != Visibility.Visible)
+                return;
+
+            AnimationHelper.FadeOutSlideUp(UpdateAvailableBar, UpdateAvailableTranslate, fromY: 0, toY: -14, ms: 140, onCompleted: () =>
+            {
+                UpdateAvailableBar.Visibility = Visibility.Collapsed;
+            });
+        });
+    }
+
+    private void ShowUpdateAvailableBanner(AppUpdateService.ReleaseCheckResult release)
+    {
+        if (!release.Success || !release.UpdateAvailable)
+            return;
+
+        var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new version" : release.LatestVersion;
+        UpdateBannerText.Text = $"Search Browser {versionLabel} is available (current v{AppUpdateService.CurrentVersion}).";
+        UpdateBannerActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
+            ? $"Install {versionLabel}"
+            : "Open Release";
+
+        if (UpdateAvailableBar.Visibility != Visibility.Visible)
+        {
+            UpdateAvailableBar.Visibility = Visibility.Visible;
+            AnimationHelper.FadeInSlideDown(UpdateAvailableBar, UpdateAvailableTranslate, fromY: -14, toY: 0, ms: 200);
+        }
+    }
+
+    private void UpdateBannerInstall_Click(object sender, RoutedEventArgs e)
+    {
+        if (_app.AvailableUpdate != null)
+            AppUpdateService.LaunchReleaseUpdate(this, _app, _app.AvailableUpdate, url => OpenNewTab(url, switchToTab: true));
+    }
+
+    private void UpdateBannerDismiss_Click(object sender, RoutedEventArgs e)
+    {
+        _app.DismissUpdateNotification();
     }
 
     private void CrashDismiss_Click(object sender, RoutedEventArgs e)
@@ -1748,7 +1947,11 @@ public partial class MainWindow : Window
         SwitchToSpace(_activeSpace);
     }
 
-    private void StatusDownloadBtn_Click(object sender, RoutedEventArgs e) => OpenSettings("Downloads");
+    private void StatusDownloadBtn_Click(object sender, RoutedEventArgs e)
+    {
+        DownloadsPopup.IsOpen = false;
+        OpenSettings("Downloads");
+    }
 
     // --- Theme & Window Controls ---
     private void OnThemeChanged(bool isDark)
@@ -1810,9 +2013,13 @@ public partial class MainWindow : Window
         _omniboxSuggestCts = null;
         _sleepTimer.Stop();
         _autosaveTimer.Stop();
-        if (_toastDownload != null)
-            _toastDownload.PropertyChanged -= ToastDownload_PropertyChanged;
+        _zoomPopupTimer.Stop();
+        foreach (var d in _observedDownloads)
+            d.PropertyChanged -= ObservedDownload_PropertyChanged;
+        _observedDownloads.Clear();
         _app.ThemeChanged -= OnThemeChanged;
+        _app.UpdateAvailable -= OnAppUpdateAvailable;
+        _app.UpdateBannerDismissalChanged -= OnAppUpdateBannerDismissalChanged;
         _app.Downloads.CollectionChanged -= Downloads_CollectionChanged;
 
         if (!_isPrivate)
@@ -1835,6 +2042,8 @@ public partial class MainWindow : Window
                 if (double.IsFinite(bounds.Height) && bounds.Height > 0)
                     _app.Session.WindowHeight = bounds.Height;
 
+                _app.FlushPendingStorageWrites();
+                _app.SaveDownloads();
                 _app.Storage.SaveSession(_app.Session);
                 _app.Storage.SaveSettings(_app.Settings);
                 _app.Storage.MarkCleanShutdown();
@@ -1988,18 +2197,55 @@ public partial class MainWindow : Window
         menu.IsOpen = true;
     }
 
+    private enum UrlSecurityKind
+    {
+        SecureHttps,
+        LocalOrBlank,
+        InsecureHttp
+    }
+
+    private static (UrlSecurityKind Kind, string Glyph, string BrushKey) GetUrlSecurityVisual(string? rawUrl)
+    {
+        var url = (rawUrl ?? string.Empty).Trim();
+        if (url.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase))
+            url = url["view-source:".Length..];
+        if (url.StartsWith("blob:", StringComparison.OrdinalIgnoreCase))
+            url = url["blob:".Length..];
+
+        if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            return (UrlSecurityKind.SecureHttps, "\uE72E", "BadgeGreenBrush");
+
+        if (string.IsNullOrEmpty(url) ||
+            url.Equals("about:blank", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("file://", StringComparison.OrdinalIgnoreCase) ||
+            url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
+        {
+            return (UrlSecurityKind.LocalOrBlank, "\uE946", "TextSecondaryBrush");
+        }
+
+        return (UrlSecurityKind.InsecureHttp, "\uE7BA", "DangerBrush");
+    }
+
     private void SecurityInfo_Click(object sender, RoutedEventArgs e)
     {
         if (_activeTab == null) return;
-        bool isSecure = _activeTab.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+        var (secKind, secGlyph, secBrushKey) = GetUrlSecurityVisual(_activeTab.Url);
         SiteSecurityHostText.Text = string.IsNullOrWhiteSpace(_activeTab.DisplayHost) ? "Local Page" : _activeTab.DisplayHost;
-        SiteSecurityStatusText.Text = isSecure ? "Connection is secure (HTTPS)" : "Connection is not secure (HTTP)";
-        SiteSecurityStatusText.SetResourceReference(TextBlock.ForegroundProperty, isSecure ? "BadgeGreenBrush" : "DangerBrush");
-        SiteSecurityIconPopup.Text = isSecure ? "\uE72E" : "\uE7BA";
-        SiteSecurityIconPopup.SetResourceReference(TextBlock.ForegroundProperty, isSecure ? "BadgeGreenBrush" : "DangerBrush");
-        SiteSecurityCertText.Text = isSecure
-            ? "Valid Certificate (TLS 1.3 / ECC-256 Bit Encryption)"
-            : "No Certificate (Unencrypted communication)";
+        SiteSecurityStatusText.Text = secKind switch
+        {
+            UrlSecurityKind.SecureHttps => "Connection is secure (HTTPS)",
+            UrlSecurityKind.LocalOrBlank => "Local or blank page",
+            _ => "Connection is not secure (HTTP)"
+        };
+        SiteSecurityStatusText.SetResourceReference(TextBlock.ForegroundProperty, secBrushKey);
+        SiteSecurityIconPopup.Text = secGlyph;
+        SiteSecurityIconPopup.SetResourceReference(TextBlock.ForegroundProperty, secBrushKey);
+        SiteSecurityCertText.Text = secKind switch
+        {
+            UrlSecurityKind.SecureHttps => "Valid Certificate (TLS 1.3 / ECC-256 Bit Encryption)",
+            UrlSecurityKind.LocalOrBlank => "No external network connection",
+            _ => "No Certificate (Unencrypted communication)"
+        };
         SiteSecurityShieldText.Text = $"Shield: {(_app.Settings.TrackerBlockEnabled ? "Active (Strict Tracking Prevention)" : "Disabled")}";
         SiteSecurityBlockedText.Text = $"{_activeTab.BlockedCount} trackers & ads blocked on this page";
         SiteSecurityPopup.IsOpen = true;
@@ -2011,6 +2257,93 @@ public partial class MainWindow : Window
     {
         SiteSecurityPopup.IsOpen = false;
         OpenSettings("Privacy");
+    }
+
+    private void OnPaneZoomChanged(BrowserTab tab, double factor)
+    {
+        if (_isClosing || _activeTab?.Id != tab.Id)
+            return;
+
+        UpdateActiveTabChrome();
+        ShowZoomPopup(factor, autoDismiss: true);
+    }
+
+    private void ShowZoomPopup(double factor, bool autoDismiss)
+    {
+        int zoomPct = (int)Math.Round(factor * 100);
+        ZoomPopupPercentText.Text = $"{zoomPct}%";
+        _zoomPopupAutoDismiss = autoDismiss;
+
+        UIElement anchor = TopZoomBtn.Visibility == Visibility.Visible
+            ? TopZoomBtn
+            : (TopOmniboxBorder.Visibility == Visibility.Visible ? TopOmniboxBorder : MoreMenuBtn);
+        ZoomPopup.PlacementTarget = anchor;
+        ZoomPopup.HorizontalOffset = anchor == TopZoomBtn
+            ? -130
+            : (anchor == TopOmniboxBorder ? Math.Max(0, TopOmniboxBorder.ActualWidth - 230) : -190);
+
+        if (!ZoomPopup.IsOpen)
+        {
+            ZoomPopup.IsOpen = true;
+            if (ZoomPopup.Child is UIElement card)
+                AnimationHelper.AnimateEntrance(card, fromY: -4, fromScale: 0.98, ms: 120);
+        }
+
+        _zoomPopupTimer.Stop();
+        if (autoDismiss && !_isZoomPopupHovered)
+            _zoomPopupTimer.Start();
+    }
+
+    private void TopZoomBtn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab == null)
+            return;
+
+        if (ZoomPopup.IsOpen)
+        {
+            _zoomPopupTimer.Stop();
+            ZoomPopup.IsOpen = false;
+            return;
+        }
+
+        ShowZoomPopup(_activeTab.ZoomFactor, autoDismiss: false);
+    }
+
+    private void ZoomPopupOut_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab != null)
+            ActivePane()?.SetZoom(_activeTab.ZoomFactor - 0.1);
+    }
+
+    private void ZoomPopupIn_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab != null)
+            ActivePane()?.SetZoom(_activeTab.ZoomFactor + 0.1);
+    }
+
+    private void ZoomPopupReset_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeTab != null)
+            ActivePane()?.SetZoom(1.0);
+    }
+
+    private void ZoomPopup_MouseEnter(object sender, MouseEventArgs e)
+    {
+        _isZoomPopupHovered = true;
+        _zoomPopupTimer.Stop();
+    }
+
+    private void ZoomPopup_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _isZoomPopupHovered = false;
+        if (_zoomPopupAutoDismiss && ZoomPopup.IsOpen)
+            _zoomPopupTimer.Start();
+    }
+
+    private void ZoomPopup_Closed(object? sender, EventArgs e)
+    {
+        _isZoomPopupHovered = false;
+        _zoomPopupTimer.Stop();
     }
 
     private void PromptSavePassword(string host, string username, string password)

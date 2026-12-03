@@ -1,10 +1,13 @@
+using System.Diagnostics;
 using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Windows;
 using Microsoft.Web.WebView2.Core;
+using SearchBrowser.Views;
 
 namespace SearchBrowser.Services;
 
@@ -13,7 +16,7 @@ namespace SearchBrowser.Services;
 /// </summary>
 public static class AppUpdateService
 {
-    public const string CurrentVersion = "1.4.2";
+    public const string CurrentVersion = "1.4.3";
     public const string PlaceholderReleaseRepo = "YOUR_GITHUB_USERNAME/search-browser";
 
     private static readonly Regex RepoSlugRegex = new(
@@ -282,6 +285,44 @@ public static class AppUpdateService
         catch (Exception ex)
         {
             return new ReleaseCheckResult(false, false, false, $"Release check failed: {ex.Message}");
+        }
+    }
+
+    public static void LaunchReleaseUpdate(
+        Window owner,
+        App app,
+        ReleaseCheckResult release,
+        Action<string>? openReleaseUrlFallback = null)
+    {
+        var setupPath = FindInstalledSetupPath();
+        if (!string.IsNullOrEmpty(setupPath))
+        {
+            var versionLabel = release.LatestVersion ?? "latest release";
+            if (!SearchDialogWindow.Confirm(
+                    owner,
+                    "Install Update",
+                    $"Search Browser needs to close before installing {versionLabel}. Close and run SearchBrowserSetup now?",
+                    confirmLabel: "Close & Update",
+                    cancelLabel: "Cancel",
+                    eyebrow: "UPDATE"))
+                return;
+
+            app.Storage.SaveSession(app.Session);
+            app.Storage.SaveSettings(app.Settings);
+            Process.Start(new ProcessStartInfo(setupPath, "--update") { UseShellExecute = true });
+            Application.Current.Shutdown();
+            return;
+        }
+
+        var releaseUrl = release.ReleasePageUrl;
+        if (!string.IsNullOrWhiteSpace(releaseUrl) &&
+            Uri.TryCreate(releaseUrl, UriKind.Absolute, out var uri) &&
+            string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            if (openReleaseUrlFallback != null)
+                openReleaseUrlFallback(uri.ToString());
+            else
+                Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
         }
     }
 }

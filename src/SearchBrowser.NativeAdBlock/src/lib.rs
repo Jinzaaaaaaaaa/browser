@@ -188,22 +188,38 @@ pub unsafe extern "C" fn sb_adblock_set_resources(
 #[no_mangle]
 pub extern "C" fn sb_adblock_finish(handle: *mut c_void) -> i32 {
     guarded(|| {
-        let mut registry = match engines().lock() {
-            Ok(registry) => registry,
-            Err(_) => return INTERNAL_ERROR,
+        let key = handle as usize;
+        let extracted = {
+            let mut registry = match engines().lock() {
+                Ok(registry) => registry,
+                Err(_) => return INTERNAL_ERROR,
+            };
+            let state = match registry.get_mut(&key) {
+                Some(state) => state,
+                None => return INVALID,
+            };
+            if !matches!(state, State::Loading { .. }) {
+                return WRONG_STATE;
+            }
+            std::mem::replace(state, State::Failed)
         };
-        let state = match registry.get_mut(&(handle as usize)) {
-            Some(state) => state,
-            None => return INVALID,
-        };
-        if !matches!(state, State::Loading { .. }) {
-            return WRONG_STATE;
-        }
-        if let State::Loading { filters, resources } = std::mem::replace(state, State::Failed) {
+
+        if let State::Loading { filters, resources } = extracted {
             let mut engine = Engine::new_with_filter_set(filters);
             engine.use_resources(resources);
-            *state = State::Ready(engine);
-            0
+            let mut registry = match engines().lock() {
+                Ok(registry) => registry,
+                Err(_) => return INTERNAL_ERROR,
+            };
+            if let Some(slot @ State::Failed) = registry.get_mut(&key) {
+                *slot = State::Ready(engine);
+                drop(registry);
+                0
+            } else {
+                drop(registry);
+                drop(engine);
+                INVALID
+            }
         } else {
             WRONG_STATE
         }
@@ -337,8 +353,10 @@ pub extern "C" fn sb_adblock_free_string(value: *mut c_char) {
 #[no_mangle]
 pub extern "C" fn sb_adblock_destroy(handle: *mut c_void) {
     let _ = catch_unwind(|| {
-        if let Ok(mut registry) = engines().lock() {
-            registry.remove(&(handle as usize));
-        }
+        let removed = engines()
+            .lock()
+            .ok()
+            .and_then(|mut registry| registry.remove(&(handle as usize)));
+        drop(removed);
     });
 }

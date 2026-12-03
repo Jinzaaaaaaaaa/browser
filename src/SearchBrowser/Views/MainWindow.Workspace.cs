@@ -111,6 +111,9 @@ public partial class MainWindow : Window
         pane.TogglePiPRequested += (_, _) => Dispatcher.BeginInvoke(() => _ = TriggerPiPAsync());
         pane.ToggleZapperRequested += (_, _) => Dispatcher.BeginInvoke(() => _ = ToggleZapperAsync());
         pane.PasswordSavePromptRequested += (_, data) => Dispatcher.BeginInvoke(() => PromptSavePassword(data.Host, data.Username, data.Password));
+        pane.UpdateRequested += (_, rel) => Dispatcher.BeginInvoke(() =>
+            AppUpdateService.LaunchReleaseUpdate(this, _app, rel, url => OpenNewTab(url, switchToTab: true)));
+        pane.ZoomChanged += (_, factor) => Dispatcher.BeginInvoke(() => OnPaneZoomChanged(tab, factor));
         pane.AdBlocked += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             if (!_isPrivate)
@@ -540,11 +543,10 @@ public partial class MainWindow : Window
                         TopOmniboxClearBtn.Visibility = Visibility.Collapsed;
                 }
 
-                bool isSecure = _activeTab.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
-                string secGlyph = isSecure ? "\uE72E" : "\uE7BA";
+                var (secKind, secGlyph, secBrushKey) = GetUrlSecurityVisual(_activeTab.Url);
                 if (TopSecurityIcon.Text != secGlyph)
                     TopSecurityIcon.Text = secGlyph;
-                TopSecurityIcon.SetResourceReference(TextBlock.ForegroundProperty, isSecure ? "BadgeGreenBrush" : "DangerBrush");
+                TopSecurityIcon.SetResourceReference(TextBlock.ForegroundProperty, secBrushKey);
                 if (BookmarkStarBtn.Visibility != Visibility.Visible)
                     BookmarkStarBtn.Visibility = Visibility.Visible;
                 bool isBookmarked = _app.Bookmarks.Any(b => string.Equals(b.Url, _activeTab.Url, StringComparison.OrdinalIgnoreCase));
@@ -560,6 +562,12 @@ public partial class MainWindow : Window
         }
 
         Title = _activeTab.IsNewTabPage ? "Search" : $"{_activeTab.Title} — Search";
+
+        int zoomPct = (int)Math.Round(_activeTab.ZoomFactor * 100);
+        TopZoomText.Text = $"{zoomPct}%";
+        TopZoomBtn.Visibility = !_activeTab.IsNewTabPage && zoomPct != 100
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         LoadingDot.Visibility = _activeTab.IsLoading ? Visibility.Visible : Visibility.Collapsed;
         UpdateStageLoadingAnimation(_activeTab.IsLoading);
@@ -1089,7 +1097,7 @@ public partial class MainWindow : Window
         if (count <= 0)
             return 220.0;
 
-        double avail = TopBarScrollViewer.ActualWidth;
+        double avail = TopBarScrollViewer.ActualWidth - 34.0;
         if (avail <= 60)
             return TopTabWidth;
 

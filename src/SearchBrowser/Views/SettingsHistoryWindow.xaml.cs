@@ -656,7 +656,7 @@ public partial class SettingsHistoryWindow : Window
 
         var repo = AppUpdateService.GetConfiguredReleaseRepository();
         if (!AppUpdateService.IsPlaceholderReleaseRepository(repo))
-            UpdateStatusText.Text = $"Manual checks only — checks GitHub Releases ({repo}) when you click Check for Updates.";
+            UpdateStatusText.Text = $"Checks GitHub Releases ({repo}) on startup and when you click Check for Updates.";
     }
 
     private async void CheckUpdates_Click(object sender, RoutedEventArgs e)
@@ -691,33 +691,8 @@ public partial class SettingsHistoryWindow : Window
 
     private void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
-        var setupPath = AppUpdateService.FindInstalledSetupPath();
-        if (!string.IsNullOrEmpty(setupPath))
-        {
-            var versionLabel = _latestReleaseResult?.LatestVersion ?? "latest release";
-            if (!SearchDialogWindow.Confirm(
-                    this,
-                    "Install Update",
-                    $"Search Browser needs to close before installing {versionLabel}. Close and run SearchBrowserSetup now?",
-                    confirmLabel: "Close & Update",
-                    cancelLabel: "Cancel",
-                    eyebrow: "UPDATE"))
-                return;
-
-            _app.Storage.SaveSession(_app.Session);
-            _app.Storage.SaveSettings(_app.Settings);
-            Process.Start(new ProcessStartInfo(setupPath, "--update") { UseShellExecute = true });
-            Application.Current.Shutdown();
-            return;
-        }
-
-        var releaseUrl = _latestReleaseResult?.ReleasePageUrl;
-        if (!string.IsNullOrWhiteSpace(releaseUrl) &&
-            Uri.TryCreate(releaseUrl, UriKind.Absolute, out var uri) &&
-            string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
-        }
+        if (_latestReleaseResult != null)
+            AppUpdateService.LaunchReleaseUpdate(this, _app, _latestReleaseResult);
     }
 
     private void RebuildApp_Click(object sender, RoutedEventArgs e)
@@ -1950,11 +1925,8 @@ public partial class SettingsHistoryWindow : Window
 
     private void HistoryListBox_Open(object sender, MouseButtonEventArgs e)
     {
-        for (var cur = e.OriginalSource as DependencyObject; cur != null; cur = VisualTreeHelper.GetParent(cur))
-        {
-            if (cur is Button)
-                return;
-        }
+        if (SearchBrowser.Helpers.UiShellHelper.FindAncestor<Button>(e.OriginalSource as DependencyObject) != null)
+            return;
 
         if (HistoryListBox.SelectedItem is HistoryEntry entry && !string.IsNullOrWhiteSpace(entry.Url))
         {

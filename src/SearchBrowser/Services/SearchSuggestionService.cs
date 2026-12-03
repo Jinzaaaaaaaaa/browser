@@ -309,11 +309,18 @@ public static class SearchSuggestionService
             foreach (var h in history)
             {
                 if (string.IsNullOrWhiteSpace(h.Url) ||
-                    h.Url.StartsWith("search://", StringComparison.OrdinalIgnoreCase) ||
-                    IsNoisyAuthUrl(h.Url))
+                    h.Url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                if (!hasSpace)
+                bool mightMatchHost = !hasSpace && h.Url.Contains(cleanQ, StringComparison.OrdinalIgnoreCase);
+                bool mightMatchSearchQuery = h.Url.IndexOf('=') >= 0;
+                if (!mightMatchHost && !mightMatchSearchQuery)
+                    continue;
+
+                if (IsNoisyAuthUrl(h.Url))
+                    continue;
+
+                if (mightMatchHost)
                 {
                     var host = SearchEngineService.GetDisplayHost(h.Url);
                     if (!string.IsNullOrWhiteSpace(host) &&
@@ -331,20 +338,23 @@ public static class SearchSuggestionService
                     }
                 }
 
-                var pastQuery = ExtractSearchQueryFromUrl(h.Url);
-                if (!string.IsNullOrWhiteSpace(pastQuery) &&
-                    pastQuery.StartsWith(q, StringComparison.OrdinalIgnoreCase) &&
-                    !pastQuery.Equals(q, StringComparison.OrdinalIgnoreCase))
+                if (mightMatchSearchQuery)
                 {
-                    var targetSearch = SearchEngineService.BuildSearchUrl(pastQuery, settings);
-                    return new AutofillMatch(
-                        pastQuery,
-                        pastQuery,
-                        $"{settings.SearchEngine} Search",
-                        targetSearch,
-                        true,
-                        FromHistory: true
-                    );
+                    var pastQuery = ExtractSearchQueryFromUrl(h.Url);
+                    if (!string.IsNullOrWhiteSpace(pastQuery) &&
+                        pastQuery.StartsWith(q, StringComparison.OrdinalIgnoreCase) &&
+                        !pastQuery.Equals(q, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var targetSearch = SearchEngineService.BuildSearchUrl(pastQuery, settings);
+                        return new AutofillMatch(
+                            pastQuery,
+                            pastQuery,
+                            $"{settings.SearchEngine} Search",
+                            targetSearch,
+                            true,
+                            FromHistory: true
+                        );
+                    }
                 }
             }
         }
