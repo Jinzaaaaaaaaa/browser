@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Xer.Mobile</RootNamespace>
+    <UseMaui>true</UseMaui>
+    <SingleProject>true</SingleProject>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+
+    <ApplicationTitle>Xer</ApplicationTitle>
+    <ApplicationId>com.xer.browser</ApplicationId>
+    <ApplicationDisplayVersion>1.4.7</ApplicationDisplayVersion>
+    <ApplicationVersion>147</ApplicationVersion>
+    <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and Exists('$(LOCALAPPDATA)\Android\Sdk')">$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDirectory>
+    <JavaSdkDirectory Condition="'$(JavaSdkDirectory)' == '' and Exists('$(LOCALAPPDATA)\Android\jdk')">$(LOCALAPPDATA)\Android\jdk</JavaSdkDirectory>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SearchBrowser.Core\SearchBrowser.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Shared AdBlock rules, scriptlets, and initial filter lists -->
+  <ItemGroup>
+    <MauiAsset Include="..\SearchBrowser\Assets\AdBlock\resources.json" LogicalName="AdBlock/resources.json" />
+    <MauiAsset Include="..\SearchBrowser\Assets\AdBlock\procedural-filters.js" LogicalName="AdBlock/procedural-filters.js" />
+    <MauiAsset Include="..\SearchBrowser\Assets\AdBlock\THIRD-PARTY-NOTICES.md" LogicalName="AdBlock/THIRD-PARTY-NOTICES.md" />
+    <MauiAsset Include="..\..\Data\FilterLists\*.txt"
+               LogicalName="AdBlock/FilterLists/%(Filename)%(Extension)"
+               Condition="Exists('..\..\Data\FilterLists\easylist.txt')" />
+    <MauiAsset Include="..\..\Data\FilterLists\brave-resources.json"
+               LogicalName="AdBlock/FilterLists/brave-resources.json"
+               Condition="Exists('..\..\Data\FilterLists\brave-resources.json')" />
+    <MauiImage Include="..\SearchBrowser\Assets\logo.png" BaseSize="128,128" />
+  </ItemGroup>
+
+  <!-- Native Rust AdBlock shared libraries (.so) -->
+  <ItemGroup>
+    <AndroidNativeLibrary Include="..\SearchBrowser.NativeAdBlock\target\aarch64-linux-android\release\libsearch_browser_adblock.so"
+                          Abi="arm64-v8a"
+                          Condition="Exists('..\SearchBrowser.NativeAdBlock\target\aarch64-linux-android\release\libsearch_browser_adblock.so')" />
+    <AndroidNativeLibrary Include="..\SearchBrowser.NativeAdBlock\target\x86_64-linux-android\release\libsearch_browser_adblock.so"
+                          Abi="x86_64"
+                          Condition="Exists('..\SearchBrowser.NativeAdBlock\target\x86_64-linux-android\release\libsearch_browser_adblock.so')" />
+  </ItemGroup>
+
+</Project>

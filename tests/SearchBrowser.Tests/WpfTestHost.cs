@@ -40,8 +40,8 @@ internal static class WpfTestHost
                 var dispatcher = Dispatcher.CurrentDispatcher;
                 SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(dispatcher));
                 var app = new TestApp { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/SearchBrowser;component/Themes/DarkTheme.xaml", UriKind.Relative) });
-                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/SearchBrowser;component/Themes/SharedStyles.xaml", UriKind.Relative) });
+                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Xer;component/Themes/DarkTheme.xaml", UriKind.Relative) });
+                app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/Xer;component/Themes/SharedStyles.xaml", UriKind.Relative) });
                 ready.TrySetResult(dispatcher);
                 Dispatcher.Run();
             }

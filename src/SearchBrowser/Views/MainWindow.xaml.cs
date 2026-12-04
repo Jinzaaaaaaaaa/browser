@@ -27,8 +27,9 @@ public partial class MainWindow : Window
     private readonly App _app;
     private readonly bool _isPrivate;
     private readonly Space? _initialSpace;
+    private const int MaxClosedTabHistory = 50;
     private readonly Dictionary<string, BrowserPaneHost> _panesByTabId = new(StringComparer.Ordinal);
-    private readonly Stack<ClosedTabRecord> _closedTabStack = new();
+    private readonly LinkedList<ClosedTabRecord> _closedTabStack = new();
     private readonly List<GridSplitter> _activeSplitters = [];
 
     private Space _activeSpace = null!;
@@ -75,7 +76,11 @@ public partial class MainWindow : Window
     {
         if (TopBarGlidingPill != null && TopBarGlidingPill.Visibility == Visibility.Visible)
         {
-            UpdateTopBarPill(animate: false);
+            Dispatcher.BeginInvoke(DispatcherPriority.Render, () =>
+            {
+                if (TopBarGlidingPill != null && TopBarGlidingPill.Visibility == Visibility.Visible)
+                    UpdateTopBarPill(animate: false);
+            });
         }
     }
 
@@ -132,6 +137,7 @@ public partial class MainWindow : Window
         };
 
         InitializeWorkspace(initialUrl);
+        ApplyLayoutChrome();
     }
 
     public void OpenExternalUrl(string url)
@@ -183,7 +189,6 @@ public partial class MainWindow : Window
         TopToolbarBorder.SizeChanged += (_, _) => UpdateToolbarBalance();
         TopLeftCluster.SizeChanged += (_, _) => UpdateToolbarBalance();
         TopRightCluster.SizeChanged += (_, _) => UpdateToolbarBalance();
-        ApplyLayoutChrome();
         BookmarksBar.Visibility = _app.Settings.ShowBookmarksBar ? Visibility.Visible : Visibility.Collapsed;
         RefreshBookmarksBar();
         _app.Bookmarks.CollectionChanged += (_, _) => Dispatcher.BeginInvoke(RefreshBookmarksBar);

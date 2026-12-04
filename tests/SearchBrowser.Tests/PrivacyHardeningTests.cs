@@ -110,7 +110,7 @@ public sealed class PrivacyHardeningTests
     [InlineData(null, CoreWebView2TrackingPreventionLevel.Balanced)]
     public void ParseTrackingPreventionLevel_MapsExpectedLevels(string? raw, CoreWebView2TrackingPreventionLevel expected)
     {
-        Assert.Equal(expected, PrivacyHeaderService.ParseTrackingPreventionLevel(raw));
+        Assert.Equal(expected, WebView2PrivacyHeaderService.ParseTrackingPreventionLevel(raw));
     }
 
     [Theory]

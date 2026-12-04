@@ -1,0 +1,114 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="Xer.Mobile.SettingsPage"
+             Title="Settings &amp; Backups"
+             BackgroundColor="#0D1117">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="16" Spacing="16">
+
+            <!-- Search Engine & Suggestions -->
+            <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 14" Padding="14">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Search &amp; Bangs" FontSize="15" FontAttributes="Bold" TextColor="#58A6FF" />
+
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Default Search Engine" VerticalOptions="Center" TextColor="#F0F6FC" />
+                        <Picker x:Name="EnginePicker" Grid.Column="1" WidthRequest="150" TextColor="#F0F6FC" SelectedIndexChanged="EnginePicker_Changed" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Live Search Suggestions" VerticalOptions="Center" TextColor="#F0F6FC" />
+                        <Switch x:Name="SuggestionsSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label x:Name="BangsSummaryLabel" Grid.Column="0" Text="10 !bang shortcuts configured" FontSize="12" TextColor="#8B949E" VerticalOptions="Center" />
+                        <Button Grid.Column="1" Text="+ Add !bang" FontSize="12" HeightRequest="34" CornerRadius="10" BackgroundColor="#21262D" TextColor="#58A6FF" Clicked="AddBang_Clicked" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Privacy & Shields -->
+            <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 14" Padding="14">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Privacy &amp; Shields" FontSize="15" FontAttributes="Bold" TextColor="#58A6FF" />
+
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="AdBlock (Rust Engine)" VerticalOptions="Center" />
+                        <Switch x:Name="AdBlockSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Tracker Blocking" VerticalOptions="Center" />
+                        <Switch x:Name="TrackerSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="HTTPS-Only Mode" VerticalOptions="Center" />
+                        <Switch x:Name="HttpsOnlySwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Strip URL Tracking Params" VerticalOptions="Center" />
+                        <Switch x:Name="StripParamsSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Block Third-Party Cookies" VerticalOptions="Center" />
+                        <Switch x:Name="ThirdPartyCookieSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Global Privacy Control (GPC)" VerticalOptions="Center" />
+                        <Switch x:Name="GpcSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Block Cookie Banners" VerticalOptions="Center" />
+                        <Switch x:Name="CookieBannerSwitch" Grid.Column="1" Toggled="SettingSwitch_Toggled" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Default Shield Mode" VerticalOptions="Center" />
+                        <Picker x:Name="DefaultShieldPicker" Grid.Column="1" WidthRequest="140" TextColor="#F0F6FC" SelectedIndexChanged="ShieldPicker_Changed" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Grid.Column="0" Text="Fingerprint Protection" VerticalOptions="Center" />
+                        <Picker x:Name="FingerprintPicker" Grid.Column="1" WidthRequest="140" TextColor="#F0F6FC" SelectedIndexChanged="FingerprintPicker_Changed" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Filter Lists -->
+            <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 14" Padding="14">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="AdBlock Filter Lists" FontSize="15" FontAttributes="Bold" TextColor="#58A6FF" />
+                    <Label x:Name="FilterStatusLabel" Text="Status..." FontSize="12" TextColor="#8B949E" />
+                    <Button x:Name="UpdateFiltersBtn"
+                            Text="Update Filter Lists Now"
+                            BackgroundColor="#21262D"
+                            TextColor="#58A6FF"
+                            CornerRadius="12"
+                            HeightRequest="42"
+                            Clicked="UpdateFilters_Clicked" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Portable Backup Compatible With Desktop Xer -->
+            <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 14" Padding="14">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Backup &amp; Sync Compatibility" FontSize="15" FontAttributes="Bold" TextColor="#58A6FF" />
+                    <Label Text="Export or import AES-256-GCM .xerbackup bundles compatible with Xer Desktop."
+                           FontSize="12"
+                           TextColor="#8B949E" />
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="10">
+                        <Button Grid.Column="0" Text="Export .xerbackup" BackgroundColor="#58A6FF" TextColor="#0D1117" FontAttributes="Bold" CornerRadius="12" HeightRequest="42" Clicked="ExportBackup_Clicked" />
+                        <Button Grid.Column="1" Text="Import .xerbackup" BackgroundColor="#21262D" TextColor="#F0F6FC" CornerRadius="12" HeightRequest="42" Clicked="ImportBackup_Clicked" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label x:Name="VersionFooterLabel"
+                   Text="Xer Mobile v1.4.7 · Shared SearchBrowser.Core + Rust AdBlock"
+                   HorizontalTextAlignment="Center"
+                   FontSize="11"
+                   TextColor="#8B949E" />
+
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

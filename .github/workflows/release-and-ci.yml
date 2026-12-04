@@ -1,0 +1,116 @@
+name: Build & Release Xer (Desktop + Mobile)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Setup Rust & MinGW target
+        run: |
+          rustup target add x86_64-pc-windows-gnu
+
+      - name: Build & Package Windows Release
+        shell: pwsh
+        run: |
+          .\build.ps1 -PackageRelease -GitHubRepo "${{ github.repository }}"
+
+      - name: Upload Windows Release Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: xer-windows-release
+          path: |
+            dist/release/SearchBrowserSetup.exe
+            dist/release/SearchBrowser-win-x64.zip
+            dist/release/SearchBrowser-win-x64.zip.sha256
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install .NET MAUI Android workload
+        run: dotnet workload install maui-android
+
+      - name: Setup Java 17 & Android SDK / NDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android NDK 29 & Rust Android targets
+        run: |
+          sdkmanager "ndk;29.0.14206865"
+          rustup target add aarch64-linux-android x86_64-linux-android
+
+      - name: Build Android Rust AdBlock (.so)
+        env:
+          NDK_BIN: ${{ env.ANDROID_HOME }}/ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin
+        run: |
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$NDK_BIN/aarch64-linux-android26-clang"
+          export CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER="$NDK_BIN/x86_64-linux-android26-clang"
+          export CC_aarch64_linux_android="$NDK_BIN/aarch64-linux-android26-clang"
+          export CC_x86_64_linux_android="$NDK_BIN/x86_64-linux-android26-clang"
+          export AR_aarch64_linux_android="$NDK_BIN/llvm-ar"
+          export AR_x86_64_linux_android="$NDK_BIN/llvm-ar"
+          cargo build --manifest-path src/SearchBrowser.NativeAdBlock/Cargo.toml --release --locked --target aarch64-linux-android
+          cargo build --manifest-path src/SearchBrowser.NativeAdBlock/Cargo.toml --release --locked --target x86_64-linux-android
+
+      - name: Build Xer.Mobile APK
+        run: |
+          dotnet build src/Xer.Mobile/Xer.Mobile.csproj -c Release -m:1 -p:AndroidSdkDirectory="$ANDROID_HOME"
+
+      - name: Stage Android APK & SHA256
+        shell: pwsh
+        run: |
+          [xml]$xml = Get-Content src/Xer.Mobile/Xer.Mobile.csproj
+          $ver = ($xml.Project.PropertyGroup.ApplicationDisplayVersion | Where-Object { $_ } | Select-Object -First 1)
+          New-Item -ItemType Directory -Force -Path dist/release | Out-Null
+          $apkName = "Xer-Android-$ver.apk"
+          Copy-Item "src/Xer.Mobile/bin/Release/net10.0-android/com.xer.browser-Signed.apk" "dist/release/$apkName" -Force
+          $hash = (Get-FileHash "dist/release/$apkName" -Algorithm SHA256).Hash.ToLowerInvariant()
+          Set-Content "dist/release/$apkName.sha256" "$hash  $apkName" -Encoding Ascii
+
+      - name: Upload Android APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xer-android-release
+          path: |
+            dist/release/Xer-Android-*.apk
+            dist/release/Xer-Android-*.apk.sha256
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [ build-windows, build-android ]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release-artifacts/*

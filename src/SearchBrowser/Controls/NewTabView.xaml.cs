@@ -11,7 +11,7 @@ using SearchBrowser.Services;
 
 namespace SearchBrowser.Controls;
 
-public partial class NewTabView : UserControl
+public partial class NewTabView : UserControl, IDisposable
 {
     public event EventHandler<string>? NavigateRequested;
     public event EventHandler<AppUpdateService.ReleaseCheckResult>? UpdateActionRequested;
@@ -27,6 +27,7 @@ public partial class NewTabView : UserControl
     private CancellationTokenSource? _suggestCts;
     private bool _isUpdatingText;
     private int _prevLength;
+    private bool _disposed;
 
     public NewTabView()
     {
@@ -40,15 +41,38 @@ public partial class NewTabView : UserControl
 
         Loaded += (_, _) =>
         {
-            UpdateClockAndGreeting();
-            _clockTimer.Start();
+            if (_disposed)
+                return;
+
+            if (IsVisible)
+            {
+                UpdateClockAndGreeting();
+                _clockTimer.Start();
+            }
 
             HeroTranslate.Y = 0;
             CenterHeroPanel.Opacity = 1.0;
 
-            if (_settings.LayoutMode != BrowserLayoutMode.TopBar)
+            if (_settings.LayoutMode != BrowserLayoutMode.TopBar && IsVisible)
             {
                 Dispatcher.BeginInvoke(DispatcherPriority.Input, () => FocusInput());
+            }
+        };
+
+        IsVisibleChanged += (_, _) =>
+        {
+            if (_disposed)
+                return;
+
+            if (IsVisible && IsLoaded)
+            {
+                UpdateClockAndGreeting();
+                _clockTimer.Start();
+            }
+            else
+            {
+                _clockTimer.Stop();
+                HeroSuggestionsPopup.IsOpen = false;
             }
         };
 
@@ -58,6 +82,29 @@ public partial class NewTabView : UserControl
             _suggestCts?.Cancel();
             HeroSuggestionsPopup.IsOpen = false;
         };
+    }
+
+    public void Dispose()
+    {
+        if (_disposed)
+            return;
+        _disposed = true;
+        _clockTimer.Stop();
+        _suggestCts?.Cancel();
+        _suggestCts?.Dispose();
+        _suggestCts = null;
+        if (HeroSearchInput.IsKeyboardFocused || HeroSearchInput.IsFocused)
+            Keyboard.ClearFocus();
+        HeroSuggestionsPopup.IsOpen = false;
+        HeroSuggestionsPopup.PlacementTarget = null;
+        HeroSuggestionsList.ItemsSource = null;
+        NavigateRequested = null;
+        UpdateActionRequested = null;
+        UpdateDismissRequested = null;
+        _space = null;
+        _history = null;
+        _bookmarks = null;
+        _availableUpdate = null;
     }
 
     private void UpdateClockAndGreeting()

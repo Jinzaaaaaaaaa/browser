@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:controls="clr-namespace:Xer.Mobile.Controls"
+             xmlns:models="clr-namespace:SearchBrowser.Models;assembly=SearchBrowser.Core"
+             xmlns:local="clr-namespace:Xer.Mobile"
+             x:Class="Xer.Mobile.MainPage"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="#0D1117">
+
+    <Grid RowDefinitions="Auto,Auto,*,Auto">
+
+        <!-- Top Omnibox Bar -->
+        <Grid Grid.Row="0"
+              ColumnDefinitions="Auto,*,Auto,Auto,Auto"
+              ColumnSpacing="6"
+              Padding="8,8,8,6"
+              BackgroundColor="#161B22">
+
+            <!-- Shields Button + Live Block Counter -->
+            <Button x:Name="ShieldButton"
+                    Grid.Column="0"
+                    Text="🛡️ 0"
+                    FontSize="12"
+                    FontAttributes="Bold"
+                    Padding="10,0"
+                    HeightRequest="38"
+                    CornerRadius="19"
+                    BackgroundColor="#21262D"
+                    TextColor="#58A6FF"
+                    Clicked="ShieldButton_Clicked" />
+
+            <!-- Address / Search Omnibox -->
+            <Border Grid.Column="1"
+                    StrokeThickness="1"
+                    Stroke="#30363D"
+                    BackgroundColor="#0D1117"
+                    HeightRequest="38"
+                    StrokeShape="RoundRectangle 19"
+                    Padding="12,0">
+                <Entry x:Name="OmniboxEntry"
+                       Placeholder="Search or enter URL (!g, !yt, !gh)"
+                       FontSize="14"
+                       ReturnType="Go"
+                       ClearButtonVisibility="WhileEditing"
+                       TextColor="#F0F6FC"
+                       PlaceholderColor="#8B949E"
+                       BackgroundColor="Transparent"
+                       Focused="OmniboxEntry_Focused"
+                       Unfocused="OmniboxEntry_Unfocused"
+                       TextChanged="OmniboxEntry_TextChanged"
+                       Completed="OmniboxEntry_Completed" />
+            </Border>
+
+            <!-- Bookmark Current Page -->
+            <Button x:Name="BookmarkButton"
+                    Grid.Column="2"
+                    Text="☆"
+                    FontSize="16"
+                    WidthRequest="36"
+                    HeightRequest="38"
+                    Padding="0"
+                    CornerRadius="19"
+                    BackgroundColor="#21262D"
+                    TextColor="#F0F6FC"
+                    Clicked="BookmarkButton_Clicked" />
+
+            <!-- Reload / Stop -->
+            <Button x:Name="ReloadButton"
+                    Grid.Column="3"
+                    Text="↻"
+                    FontSize="16"
+                    WidthRequest="36"
+                    HeightRequest="38"
+                    Padding="0"
+                    CornerRadius="19"
+                    BackgroundColor="#21262D"
+                    TextColor="#F0F6FC"
+                    Clicked="ReloadButton_Clicked" />
+
+            <!-- Tab Count Switcher -->
+            <Button x:Name="TabCountButton"
+                    Grid.Column="4"
+                    Text="1"
+                    FontSize="12"
+                    FontAttributes="Bold"
+                    MinimumWidthRequest="36"
+                    HeightRequest="38"
+                    Padding="10,0"
+                    CornerRadius="12"
+                    BorderWidth="1.5"
+                    BorderColor="#8B949E"
+                    BackgroundColor="#21262D"
+                    TextColor="#F0F6FC"
+                    Clicked="TabsButton_Clicked" />
+        </Grid>
+
+        <!-- Thin loading progress bar -->
+        <BoxView x:Name="LoadingIndicator"
+                 Grid.Row="1"
+                 HeightRequest="2"
+                 IsVisible="False"
+                 Color="#58A6FF" />
+
+        <!-- Main Viewport Stack: Live WebView Pool + Start Page + Overlays -->
+        <Grid Grid.Row="2">
+
+            <!-- Pooled Android WebViews -->
+            <controls:XerWebControl x:Name="WebViewport"
+                                    HorizontalOptions="Fill"
+                                    VerticalOptions="Fill" />
+
+            <!-- Start / New Tab Page Overlay -->
+            <ScrollView x:Name="NewTabOverlay"
+                        IsVisible="True"
+                        BackgroundColor="#0D1117">
+                <VerticalStackLayout Padding="20,28,20,24" Spacing="18">
+
+                    <HorizontalStackLayout HorizontalOptions="Center" Spacing="10">
+                        <Image Source="logo.png" WidthRequest="36" HeightRequest="36" VerticalOptions="Center" />
+                        <Label Text="Xer"
+                               FontSize="30"
+                               FontAttributes="Bold"
+                               TextColor="#F0F6FC"
+                               VerticalOptions="Center" />
+                        <Border StrokeThickness="1"
+                                Stroke="#30363D"
+                                BackgroundColor="#161B22"
+                                Padding="10,4"
+                                StrokeShape="RoundRectangle 12"
+                                VerticalOptions="Center">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="TabsButton_Clicked" />
+                            </Border.GestureRecognizers>
+                            <Label x:Name="NewTabSpaceBadge"
+                                   Text="✦ Personal"
+                                   FontSize="12"
+                                   TextColor="#58A6FF" />
+                        </Border>
+                    </HorizontalStackLayout>
+
+                    <Label x:Name="NewTabPrivateNotice"
+                           IsVisible="False"
+                           Text="Private Tab — history &amp; third-party cookies are not saved."
+                           HorizontalTextAlignment="Center"
+                           FontSize="12"
+                           TextColor="#D29922" />
+
+                    <!-- Quick Start Search Box -->
+                    <Border StrokeThickness="1"
+                            Stroke="#30363D"
+                            BackgroundColor="#161B22"
+                            StrokeShape="RoundRectangle 16"
+                            Padding="14,4">
+                        <Entry x:Name="StartSearchEntry"
+                               Placeholder="Search privately or type a URL..."
+                               ReturnType="Search"
+                               FontSize="15"
+                               BackgroundColor="Transparent"
+                               TextColor="#F0F6FC"
+                               PlaceholderColor="#8B949E"
+                               Completed="StartSearchEntry_Completed" />
+                    </Border>
+
+                    <!-- Bang Quick Chips -->
+                    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                        <HorizontalStackLayout Spacing="8">
+                            <Button Text="!g Google" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="#21262D" TextColor="#F0F6FC" Clicked="BangChip_Clicked" CommandParameter="!g " />
+                            <Button Text="!ddg DuckDuckGo" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="#21262D" TextColor="#F0F6FC" Clicked="BangChip_Clicked" CommandParameter="!ddg " />
+                            <Button Text="!yt YouTube" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="#21262D" TextColor="#F0F6FC" Clicked="BangChip_Clicked" CommandParameter="!yt " />
+                            <Button Text="!gh GitHub" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="#21262D" TextColor="#F0F6FC" Clicked="BangChip_Clicked" CommandParameter="!gh " />
+                            <Button Text="!w Wikipedia" FontSize="12" HeightRequest="32" Padding="12,0" CornerRadius="16" BackgroundColor="#21262D" TextColor="#F0F6FC" Clicked="BangChip_Clicked" CommandParameter="!w " />
+                        </HorizontalStackLayout>
+                    </ScrollView>
+
+                    <!-- Privacy & AdBlock Card -->
+                    <Border StrokeThickness="1"
+                            Stroke="#30363D"
+                            BackgroundColor="#161B22"
+                            StrokeShape="RoundRectangle 14"
+                            Padding="14,12">
+                        <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="4">
+                            <Label Grid.Row="0" Grid.Column="0"
+                                   Text="Rust AdBlock &amp; Shields"
+                                   FontSize="14"
+                                   FontAttributes="Bold"
+                                   TextColor="#F0F6FC" />
+                            <Label x:Name="TotalBlockedLabel"
+                                   Grid.Row="0" Grid.Column="1"
+                                   Text="0 blocked"
+                                   FontSize="13"
+                                   FontAttributes="Bold"
+                                   TextColor="#3FB950" />
+                            <Label x:Name="EngineStatusLabel"
+                                   Grid.Row="1" Grid.ColumnSpan="2"
+                                   Text="Loading filter lists..."
+                                   FontSize="12"
+                                   TextColor="#8B949E" />
+                        </Grid>
+                    </Border>
+
+                    <!-- Bookmarks Grid -->
+                    <Label Text="Bookmarks"
+                           FontSize="13"
+                           FontAttributes="Bold"
+                           TextColor="#8B949E" />
+                    <CollectionView x:Name="StartBookmarksList"
+                                    SelectionMode="None">
+                        <CollectionView.ItemsLayout>
+                            <GridItemsLayout Orientation="Vertical" Span="2" HorizontalItemSpacing="10" VerticalItemSpacing="10" />
+                        </CollectionView.ItemsLayout>
+                        <CollectionView.ItemTemplate>
+                            <DataTemplate x:DataType="models:BookmarkItem">
+                                <Border StrokeThickness="1"
+                                        Stroke="#30363D"
+                                        BackgroundColor="#161B22"
+                                        StrokeShape="RoundRectangle 12"
+                                        Padding="12,10">
+                                    <Border.GestureRecognizers>
+                                        <TapGestureRecognizer Tapped="BookmarkTile_Tapped" CommandParameter="{Binding .}" />
+                                    </Border.GestureRecognizers>
+                                    <VerticalStackLayout Spacing="2">
+                                        <Label Text="{Binding Title}"
+                                               FontSize="14"
+                                               FontAttributes="Bold"
+                                               LineBreakMode="TailTruncation"
+                                               TextColor="#F0F6FC" />
+                                        <Label Text="{Binding DisplayHost}"
+                                               FontSize="11"
+                                               LineBreakMode="TailTruncation"
+                                               TextColor="#8B949E" />
+                                    </VerticalStackLayout>
+                                </Border>
+                            </DataTemplate>
+                        </CollectionView.ItemTemplate>
+                    </CollectionView>
+                </VerticalStackLayout>
+            </ScrollView>
+
+            <!-- Omnibox Suggestions Overlay -->
+            <Border x:Name="SuggestionsOverlay"
+                    IsVisible="False"
+                    VerticalOptions="Start"
+                    Margin="8,4,8,0"
+                    MaximumHeightRequest="300"
+                    StrokeThickness="1"
+                    Stroke="#30363D"
+                    BackgroundColor="#161B22"
+                    StrokeShape="RoundRectangle 14">
+                <CollectionView x:Name="SuggestionsList" SelectionMode="None">
+                    <CollectionView.ItemTemplate>
+                        <DataTemplate x:DataType="local:MobileOmniboxSuggestion">
+                            <Grid Padding="14,10" ColumnDefinitions="*,Auto" BackgroundColor="Transparent">
+                                <Grid.GestureRecognizers>
+                                    <TapGestureRecognizer Tapped="SuggestionItem_Tapped" CommandParameter="{Binding .}" />
+                                </Grid.GestureRecognizers>
+                                <VerticalStackLayout Grid.Column="0" Spacing="1">
+                                    <Label Text="{Binding Title}" FontSize="14" TextColor="#F0F6FC" LineBreakMode="TailTruncation" />
+                                    <Label Text="{Binding Subtitle}" FontSize="11" TextColor="#8B949E" LineBreakMode="TailTruncation" />
+                                </VerticalStackLayout>
+                                <Label Grid.Column="1" Text="{Binding Badge}" FontSize="11" TextColor="#58A6FF" VerticalOptions="Center" />
+                            </Grid>
+                        </DataTemplate>
+                    </CollectionView.ItemTemplate>
+                </CollectionView>
+            </Border>
+
+            <!-- Shields Quick-Action Modal Overlay -->
+            <Grid x:Name="ShieldSheetOverlay"
+                  IsVisible="False"
+                  BackgroundColor="#99000000">
+                <Grid.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="CloseShieldSheet_Tapped" />
+                </Grid.GestureRecognizers>
+                <Border VerticalOptions="End"
+                        Margin="10"
+                        StrokeThickness="1"
+                        Stroke="#30363D"
+                        BackgroundColor="#161B22"
+                        StrokeShape="RoundRectangle 18"
+                        Padding="18">
+                    <Border.GestureRecognizers>
+                        <TapGestureRecognizer />
+                    </Border.GestureRecognizers>
+                    <VerticalStackLayout Spacing="12">
+                        <Grid ColumnDefinitions="*,Auto">
+                            <VerticalStackLayout Grid.Column="0">
+                                <Label Text="Xer Shields" FontSize="17" FontAttributes="Bold" TextColor="#F0F6FC" />
+                                <Label x:Name="ShieldHostLabel" Text="No active site" FontSize="12" TextColor="#8B949E" />
+                            </VerticalStackLayout>
+                            <Label x:Name="ShieldStatsLabel"
+                                   Grid.Column="1"
+                                   Text="0 blocked"
+                                   FontSize="13"
+                                   FontAttributes="Bold"
+                                   TextColor="#3FB950"
+                                   VerticalOptions="Center" />
+                        </Grid>
+
+                        <Label Text="Site Shield Mode" FontSize="12" TextColor="#8B949E" />
+                        <Grid ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+                            <Button x:Name="ModeStandardBtn" Text="Standard" FontSize="12" Padding="0" HeightRequest="34" CornerRadius="10" Clicked="ShieldMode_Clicked" CommandParameter="Standard" />
+                            <Button x:Name="ModeAggressiveBtn" Text="Aggressive" FontSize="12" Padding="0" HeightRequest="34" CornerRadius="10" Clicked="ShieldMode_Clicked" CommandParameter="Aggressive" />
+                            <Button x:Name="ModeCompatBtn" Text="Compat" FontSize="12" Padding="0" HeightRequest="34" CornerRadius="10" Clicked="ShieldMode_Clicked" CommandParameter="Compatible" />
+                            <Button x:Name="ModeOffBtn" Text="Off" FontSize="12" Padding="0" HeightRequest="34" CornerRadius="10" Clicked="ShieldMode_Clicked" CommandParameter="Off" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="8">
+                            <Button Grid.Row="0" Grid.Column="0"
+                                    Text="📖 Reader Mode"
+                                    FontSize="13"
+                                    HeightRequest="40"
+                                    CornerRadius="12"
+                                    BackgroundColor="#21262D"
+                                    TextColor="#F0F6FC"
+                                    Clicked="ReaderModeButton_Clicked" />
+                            <Button Grid.Row="0" Grid.Column="1"
+                                    Text="⚡ Zap Element"
+                                    FontSize="13"
+                                    HeightRequest="40"
+                                    CornerRadius="12"
+                                    BackgroundColor="#21262D"
+                                    TextColor="#F0F6FC"
+                                    Clicked="ElementZapperButton_Clicked" />
+                            <Button Grid.Row="1" Grid.Column="0"
+                                    Text="🔑 Autofill Login"
+                                    FontSize="13"
+                                    HeightRequest="40"
+                                    CornerRadius="12"
+                                    BackgroundColor="#21262D"
+                                    TextColor="#F0F6FC"
+                                    Clicked="AutofillButton_Clicked" />
+                            <Button Grid.Row="1" Grid.Column="1"
+                                    Text="🧹 Clear Zapped"
+                                    FontSize="13"
+                                    HeightRequest="40"
+                                    CornerRadius="12"
+                                    BackgroundColor="#21262D"
+                                    TextColor="#F0F6FC"
+                                    Clicked="ClearZappedButton_Clicked" />
+                        </Grid>
+
+                        <Button Text="Done"
+                                BackgroundColor="#58A6FF"
+                                TextColor="#0D1117"
+                                FontAttributes="Bold"
+                                HeightRequest="40"
+                                CornerRadius="12"
+                                Clicked="CloseShieldSheet_Tapped" />
+                    </VerticalStackLayout>
+                </Border>
+            </Grid>
+
+            <!-- Toast Banner -->
+            <Border x:Name="ToastBanner"
+                    IsVisible="False"
+                    VerticalOptions="End"
+                    HorizontalOptions="Center"
+                    Margin="16,0,16,14"
+                    Padding="14,8"
+                    BackgroundColor="#21262D"
+                    Stroke="#30363D"
+                    StrokeShape="RoundRectangle 16">
+                <Label x:Name="ToastLabel" FontSize="12" TextColor="#F0F6FC" />
+            </Border>
+        </Grid>
+
+        <!-- Bottom Mobile Navigation Bar -->
+        <Grid Grid.Row="3"
+              ColumnDefinitions="*,*,*,*,*"
+              HeightRequest="52"
+              Padding="6,4"
+              BackgroundColor="#161B22">
+            <Button x:Name="BackButton" Grid.Column="0" Text="◀" FontSize="17" BackgroundColor="Transparent" TextColor="#F0F6FC" Clicked="BackButton_Clicked" />
+            <Button x:Name="ForwardButton" Grid.Column="1" Text="▶" FontSize="17" BackgroundColor="Transparent" TextColor="#F0F6FC" Clicked="ForwardButton_Clicked" />
+            <Button Grid.Column="2" Text="📖" FontSize="17" BackgroundColor="Transparent" TextColor="#F0F6FC" Clicked="ReaderModeButton_Clicked" />
+            <Button Grid.Column="3" Text="＋" FontSize="20" BackgroundColor="Transparent" TextColor="#58A6FF" Clicked="NewTabButton_Clicked" />
+            <Button Grid.Column="4" Text="☰" FontSize="18" BackgroundColor="Transparent" TextColor="#F0F6FC" Clicked="MenuButton_Clicked" />
+        </Grid>
+
+    </Grid>
+</ContentPage>

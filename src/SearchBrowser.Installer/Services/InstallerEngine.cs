@@ -48,7 +48,7 @@ public static class InstallerEngine
 
     public static string InstallAppDirectory => Path.Combine(InstallRootDirectory, "App");
     public static string InstallDataDirectory => Path.Combine(InstallRootDirectory, "Data");
-    public static string InstalledExePath => Path.Combine(InstallAppDirectory, "SearchBrowser.exe");
+    public static string InstalledExePath => Path.Combine(InstallAppDirectory, "Xer.exe");
     public static string InstalledSetupPath => Path.Combine(InstallRootDirectory, "SearchBrowserSetup.exe");
 
     public static string GetConfiguredRepository(string? overrideRepo = null)
@@ -289,8 +289,8 @@ public static class InstallerEngine
             progress.Report(new InstallProgressReport("Extracting files", "Unpacking Xer...", null));
             await ExtractZipSafelyAsync(zipPath, stagingDir, ct);
 
-            if (!File.Exists(Path.Combine(stagingDir, "SearchBrowser.exe")))
-                throw new InvalidOperationException("Release archive does not contain SearchBrowser.exe.");
+            if (!File.Exists(Path.Combine(stagingDir, "Xer.exe")))
+                throw new InvalidOperationException("Release archive does not contain Xer.exe.");
 
             progress.Report(new InstallProgressReport("Checking runtime", "Verifying Microsoft Edge WebView2 Runtime...", null));
             await EnsureWebView2RuntimeAsync(tempRoot, progress, ct);
@@ -584,7 +584,7 @@ public static class InstallerEngine
     {
         var appPrefix = InstallAppDirectory.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         var results = new List<Process>();
-        foreach (var proc in Process.GetProcessesByName("SearchBrowser"))
+        foreach (var proc in Process.GetProcessesByName("Xer").Concat(Process.GetProcessesByName("SearchBrowser")))
         {
             try
             {
@@ -769,7 +769,7 @@ public static class InstallerEngine
             uninstall.SetValue("NoRepair", 1, RegistryValueKind.DWord);
         }
 
-        foreach (var exeName in new[] { "SearchBrowser.exe", "xer.exe", "search.exe" })
+        foreach (var exeName in new[] { "Xer.exe", "xer.exe", "search.exe", "SearchBrowser.exe" })
         {
             using var appPath = Registry.CurrentUser.CreateSubKey(
                 $@"Software\Microsoft\Windows\CurrentVersion\App Paths\{exeName}");
@@ -790,7 +790,7 @@ public static class InstallerEngine
         {
         }
 
-        foreach (var exeName in new[] { "SearchBrowser.exe", "xer.exe", "search.exe" })
+        foreach (var exeName in new[] { "Xer.exe", "xer.exe", "search.exe", "SearchBrowser.exe" })
         {
             try
             {

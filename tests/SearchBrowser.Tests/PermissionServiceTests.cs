@@ -20,7 +20,7 @@ public sealed class PermissionServiceTests
     public void RequestEligibility_RequiresForegroundAndLimitsGestureException(
         CoreWebView2PermissionKind kind, bool gesture, bool foreground, bool expected)
     {
-        Assert.Equal(expected, PermissionService.CanRequestPermission(
+        Assert.Equal(expected, WebView2PermissionService.CanRequestPermission(
             "https://call.example/device", "https://call.example/room", kind, gesture, foreground));
     }
 
@@ -33,7 +33,7 @@ public sealed class PermissionServiceTests
     [InlineData(null, "https://call.example")]
     public void RequestEligibility_RejectsOtherOriginsAndInvalidUris(string? request, string? topLevel)
     {
-        Assert.False(PermissionService.CanRequestPermission(request, topLevel,
+        Assert.False(WebView2PermissionService.CanRequestPermission(request, topLevel,
             CoreWebView2PermissionKind.Camera, true, true));
     }
 

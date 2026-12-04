@@ -6,10 +6,10 @@
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <AssemblyName>SearchBrowser</AssemblyName>
+    <AssemblyName>Xer</AssemblyName>
     <RootNamespace>SearchBrowser</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
-    <Version>1.4.6</Version>
+    <Version>1.4.7</Version>
     <Product>Xer</Product>
     <Authors>Xer Contributors</Authors>
   </PropertyGroup>
@@ -22,6 +22,13 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SearchBrowser.Core\SearchBrowser.Core.csproj" />
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>SearchBrowser.Tests</_Parameter1>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <ItemGroup>

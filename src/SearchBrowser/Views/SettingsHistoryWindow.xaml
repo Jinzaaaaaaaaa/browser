@@ -508,7 +508,7 @@
                                            RenderOptions.BitmapScalingMode="HighQuality"
                                            VerticalAlignment="Center" Margin="0,0,12,0" />
                                     <StackPanel VerticalAlignment="Center">
-                                        <TextBlock x:Name="AppVersionText" Text="Xer v1.4.6"
+                                        <TextBlock x:Name="AppVersionText" Text="Xer v1.4.7"
                                                    FontSize="13" FontWeight="Medium" Foreground="{DynamicResource TextPrimaryBrush}" />
                                         <TextBlock x:Name="UpdateStatusText"
                                                    Text="Checks GitHub Releases on startup and when you click Check for Updates."

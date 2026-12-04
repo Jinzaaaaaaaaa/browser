@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:models="clr-namespace:SearchBrowser.Models;assembly=SearchBrowser.Core"
+             x:Class="Xer.Mobile.LibraryPage"
+             Title="Library &amp; Vault"
+             BackgroundColor="#0D1117">
+
+    <Grid RowDefinitions="Auto,*" Padding="14" RowSpacing="12">
+
+        <!-- Section Switcher -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,*,*,*" ColumnSpacing="6">
+            <Button x:Name="BookmarksTabBtn" Grid.Column="0" Text="Bookmarks" FontSize="12" Padding="0" HeightRequest="36" CornerRadius="10" Clicked="SwitchSection_Clicked" CommandParameter="Bookmarks" />
+            <Button x:Name="HistoryTabBtn" Grid.Column="1" Text="History" FontSize="12" Padding="0" HeightRequest="36" CornerRadius="10" Clicked="SwitchSection_Clicked" CommandParameter="History" />
+            <Button x:Name="DownloadsTabBtn" Grid.Column="2" Text="Downloads" FontSize="12" Padding="0" HeightRequest="36" CornerRadius="10" Clicked="SwitchSection_Clicked" CommandParameter="Downloads" />
+            <Button x:Name="VaultTabBtn" Grid.Column="3" Text="Vault" FontSize="12" Padding="0" HeightRequest="36" CornerRadius="10" Clicked="SwitchSection_Clicked" CommandParameter="Vault" />
+        </Grid>
+
+        <!-- Bookmarks Panel -->
+        <CollectionView x:Name="BookmarksPanel" Grid.Row="1" SelectionMode="None" IsVisible="True">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:BookmarkItem">
+                    <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 12" Padding="14,10">
+                        <Border.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="BookmarkRow_Tapped" CommandParameter="{Binding .}" />
+                        </Border.GestureRecognizers>
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                            <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" TextColor="#F0F6FC" />
+                                <Label Text="{Binding Url}" FontSize="11" LineBreakMode="TailTruncation" TextColor="#8B949E" />
+                            </VerticalStackLayout>
+                            <Button Grid.Column="1" Text="🗑" WidthRequest="36" HeightRequest="36" CornerRadius="18" Padding="0" BackgroundColor="#21262D" TextColor="#F85149" Clicked="DeleteBookmark_Clicked" CommandParameter="{Binding .}" />
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!-- History Panel -->
+        <Grid x:Name="HistoryPanel" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Border Grid.Column="0" StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 12" Padding="10,2">
+                    <Entry x:Name="HistorySearchEntry" Placeholder="Search history..." FontSize="13" BackgroundColor="Transparent" TextChanged="HistorySearchEntry_TextChanged" />
+                </Border>
+                <Button Grid.Column="1" Text="Clear All" FontSize="12" HeightRequest="38" CornerRadius="10" BackgroundColor="#21262D" TextColor="#F85149" Clicked="ClearHistory_Clicked" />
+            </Grid>
+            <CollectionView x:Name="HistoryList" Grid.Row="1" SelectionMode="None">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:HistoryEntry">
+                        <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 12" Padding="14,10">
+                            <Border.GestureRecognizers>
+                                <TapGestureRecognizer Tapped="HistoryRow_Tapped" CommandParameter="{Binding .}" />
+                            </Border.GestureRecognizers>
+                            <VerticalStackLayout Spacing="2">
+                                <Label Text="{Binding Title}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" TextColor="#F0F6FC" />
+                                <Label Text="{Binding Url}" FontSize="11" LineBreakMode="TailTruncation" TextColor="#8B949E" />
+                            </VerticalStackLayout>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+        <!-- Downloads Panel -->
+        <CollectionView x:Name="DownloadsPanel" Grid.Row="1" SelectionMode="None" IsVisible="False">
+            <CollectionView.ItemsLayout>
+                <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+            </CollectionView.ItemsLayout>
+            <CollectionView.ItemTemplate>
+                <DataTemplate x:DataType="models:DownloadItem">
+                    <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 12" Padding="14,10">
+                        <VerticalStackLayout Spacing="2">
+                            <Label Text="{Binding FileName}" FontSize="14" FontAttributes="Bold" TextColor="#F0F6FC" />
+                            <Label Text="{Binding Url}" FontSize="11" LineBreakMode="TailTruncation" TextColor="#8B949E" />
+                            <Label Text="{Binding State}" FontSize="11" TextColor="#3FB950" />
+                        </VerticalStackLayout>
+                    </Border>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <!-- Password Vault Panel -->
+        <Grid x:Name="VaultPanel" Grid.Row="1" RowDefinitions="Auto,*" RowSpacing="10" IsVisible="False">
+            <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+                <Label Grid.Column="0" Text="Android Keystore Encrypted Vault" FontSize="12" TextColor="#3FB950" VerticalOptions="Center" />
+                <Button Grid.Column="1" Text="+ Add Login" FontSize="12" HeightRequest="36" CornerRadius="10" BackgroundColor="#58A6FF" TextColor="#0D1117" FontAttributes="Bold" Clicked="AddCredential_Clicked" />
+            </Grid>
+            <CollectionView x:Name="VaultList" Grid.Row="1" SelectionMode="None">
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="8" />
+                </CollectionView.ItemsLayout>
+                <CollectionView.ItemTemplate>
+                    <DataTemplate x:DataType="models:VaultCredential">
+                        <Border StrokeThickness="1" Stroke="#30363D" BackgroundColor="#161B22" StrokeShape="RoundRectangle 12" Padding="14,10">
+                            <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                <VerticalStackLayout Grid.Column="0" Spacing="2">
+                                    <Label Text="{Binding SiteHost}" FontSize="14" FontAttributes="Bold" LineBreakMode="TailTruncation" TextColor="#F0F6FC" />
+                                    <Label Text="{Binding Username}" FontSize="12" LineBreakMode="TailTruncation" TextColor="#8B949E" />
+                                </VerticalStackLayout>
+                                <Button Grid.Column="1" Text="Fill" FontSize="12" HeightRequest="34" Padding="12,0" CornerRadius="10" BackgroundColor="#21262D" TextColor="#58A6FF" Clicked="FillCredential_Clicked" CommandParameter="{Binding .}" />
+                                <Button Grid.Column="2" Text="🗑" FontSize="13" WidthRequest="34" HeightRequest="34" Padding="0" CornerRadius="10" BackgroundColor="#21262D" TextColor="#F85149" Clicked="DeleteCredential_Clicked" CommandParameter="{Binding .}" />
+                            </Grid>
+                        </Border>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Grid>
+
+    </Grid>
+</ContentPage>

@@ -48,12 +48,16 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     private string? _activeErrorUrl;
     private bool _hasActiveError;
     private bool _activeErrorUsedHttpBypass;
-    private bool _downloadClaimedNavigation;
+    private readonly DownloadNavigationTracker _downloadNavigation = new();
     private ulong? _pendingDocumentNavigationId;
     private string? _pendingDocumentNavigationUrl;
     private string? _spellCheckScriptId;
+    private string? _linkPeekScriptId;
+    private string? _downloadHintScriptId;
+    private string? _passwordCaptureScriptId;
     private string? _fingerprintScriptId;
     private string? _fingerprintScriptKey;
+    private IDisposable? _dialogSubscription;
     private readonly SemaphoreSlim _fingerprintScriptGate = new(1, 1);
     private readonly Dictionary<string, string> _preloadedAdBlockScripts = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, Dictionary<string, string>> _adBlockNavigationScripts = [];
@@ -331,6 +335,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         if (string.IsNullOrWhiteSpace(url) || url.Equals("search://newtab", StringComparison.OrdinalIgnoreCase))
         {
+            _downloadNavigation.Reset();
             ClearErrorState();
             _hoverStatusPopup.IsOpen = false;
             _pendingHttpsFallbackUrl = null;
@@ -440,8 +445,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _webView.PreviewKeyDown += WebView_KeyDown;
             _webView.KeyDown += WebView_KeyDown;
             _webView.ZoomFactorChanged += WebView_ZoomFactorChanged;
-            _webView.PreviewMouseDown += (_, _) => PaneFocused?.Invoke(this, EventArgs.Empty);
-            _webView.GotFocus += (_, _) => PaneFocused?.Invoke(this, EventArgs.Empty);
+            _webView.PreviewMouseDown += WebView_PreviewMouseDown;
+            _webView.GotFocus += WebView_GotFocus;
             _contentHost.Children.Add(_webView);
 
             if (popupOpener != null)
@@ -461,6 +466,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 return false;
 
             var core = _webView.CoreWebView2;
+            WebViewPrivacyPolicyService.DetachDefaultWindowCloseHandler(_webView, core, _app.Storage.LogError);
             core.Settings.AreDefaultContextMenusEnabled = true;
             core.Settings.AreDevToolsEnabled = true;
             core.Settings.IsZoomControlEnabled = true;
@@ -470,7 +476,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 _app.Settings,
                 _isPrivate,
                 _app.IsDarkTheme);
-            WebViewPrivacyPolicyService.AttachNativeDialogHandlers(
+            _dialogSubscription = WebViewPrivacyPolicyService.AttachNativeDialogHandlers(
                 core,
                 Dispatcher,
                 () => Window.GetWindow(this),
@@ -479,11 +485,11 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _webView.ZoomFactor = Tab.ZoomFactor;
             core.IsMuted = Tab.IsMuted;
 
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildLinkPeekScript(_app.Settings.PeekModifier));
-            await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildDownloadLinkHintScript());
+            _linkPeekScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildLinkPeekScript(_app.Settings.PeekModifier));
+            _downloadHintScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildDownloadLinkHintScript());
             _spellCheckScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(WebViewPrivacyPolicyService.BuildSpellCheckScript(_app.Settings.SpellCheckingEnabled));
             if (!_isPrivate)
-                await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildPasswordCaptureScript());
+                _passwordCaptureScriptId = await core.AddScriptToExecuteOnDocumentCreatedAsync(BuildPasswordCaptureScript());
 
             core.AddWebResourceRequestedFilter(
                 "*",
@@ -533,6 +539,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             return;
         ShortcutKeyPressed?.Invoke(this, e);
     }
+
+    private void WebView_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+        => PaneFocused?.Invoke(this, EventArgs.Empty);
+
+    private void WebView_GotFocus(object sender, RoutedEventArgs e)
+        => PaneFocused?.Invoke(this, EventArgs.Empty);
 
     private void Core_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
     {
@@ -838,7 +850,6 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _ = RegisterFingerprintScriptForNavigationAsync(fingerprintCore, e.Uri);
 
         _permissionDocumentVersion++;
-        _downloadClaimedNavigation = false;
 
         if (!string.Equals(e.Uri, _upgradedFromNavigateTarget, StringComparison.OrdinalIgnoreCase))
             _pendingHttpsFallbackUrl = null;
@@ -899,7 +910,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             PruneStaleNavigationScripts(navCore, e.NavigationId);
         }
 
-        System.Threading.Interlocked.Increment(ref _navigationGeneration);
+        long navGen = System.Threading.Interlocked.Increment(ref _navigationGeneration);
+        _downloadNavigation.BeginNavigation(navGen);
         System.Threading.Interlocked.Exchange(ref _pendingBlockedCount, 0);
         System.Threading.Interlocked.Exchange(ref _pendingAdsBlockedCount, 0);
         System.Threading.Interlocked.Exchange(ref _pendingTrackersBlockedCount, 0);
@@ -1096,18 +1108,9 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _pendingDocumentNavigationUrl = null;
         }
 
-        bool downloadClaimed = _downloadClaimedNavigation;
-        _downloadClaimedNavigation = false;
-        bool abortedForDownload = !e.IsSuccess && downloadClaimed;
-
-        if (!e.IsSuccess && !abortedForDownload)
-        {
-            var errName = e.WebErrorStatus.ToString();
-            _app.AdaptiveShield.RecordBlockedNavigationFailure(Tab.Id, errName);
-            EvaluateAdaptiveRecoveryPrompt();
-            if (!_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
-                _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, errName);
-        }
+        long completedNavGen = System.Threading.Interlocked.Read(ref _navigationGeneration);
+        bool downloadClaimed = _downloadNavigation.IsDownloadClaimedForActiveGeneration &&
+                               _downloadNavigation.ActiveGeneration == completedNavGen;
 
         Tab.IsLoading = false;
         Tab.CanGoBack = core.CanGoBack;
@@ -1127,6 +1130,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
         if (e.IsSuccess)
         {
+            _downloadNavigation.OnNavigationSucceeded(completedNavGen);
             _autoFallbackDownloadUrl = null;
             ClearErrorState();
             if (_isPopup && downloadClaimed &&
@@ -1145,31 +1149,86 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 if (!_isPrivate)
                     _ = CapturePreviewAfterLoadAsync();
             }
+            return;
         }
-        else if (abortedForDownload)
+
+        var failedUrl = !string.IsNullOrEmpty(_lastNavigatedUrl)
+            ? _lastNavigatedUrl
+            : (!string.IsNullOrEmpty(_pendingDocumentNavigationUrl) ? _pendingDocumentNavigationUrl : Tab.Url);
+
+        switch (_downloadNavigation.EvaluateNavigationFailure(
+            completedNavGen,
+            e.WebErrorStatus,
+            e.HttpStatusCode,
+            !string.IsNullOrEmpty(pendingFallback)))
         {
-            _autoFallbackDownloadUrl = null;
-            ClearErrorState();
-            if (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
-            {
-                if (_isPopup)
-                    CloseRequested?.Invoke(this, EventArgs.Empty);
-                else
-                    _ = NavigateAsync("search://newtab");
-            }
-            else
-            {
-                Tab.Url = core.Source;
-                Tab.DisplayHost = SearchEngineService.GetDisplayHost(core.Source);
-                Tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? Tab.DisplayHost : core.DocumentTitle;
-                Tab.Monogram = SearchEngineService.GetMonogram(Tab.Title, Tab.Url);
-                _currentDocumentHost = Uri.TryCreate(core.Source, UriKind.Absolute, out var srcUri) ? srcUri.Host : null;
-                UpdateSplitHeaderLabels();
-                if (_webView != null && !Tab.IsNewTabPage)
-                    _webView.Visibility = Visibility.Visible;
-            }
+            case DownloadNavigationFailureDecision.AbortedForDownload:
+                RestorePaneAfterDownloadAbort(core);
+                break;
+
+            case DownloadNavigationFailureDecision.Defer:
+                var deferToken = _downloadNavigation.BeginPendingFailure(completedNavGen);
+                _ = CompleteDeferredNavigationFailureAsync(
+                    completedNavGen,
+                    e.WebErrorStatus,
+                    pendingFallback,
+                    wasBypassedNavigation,
+                    failedUrl,
+                    deferToken);
+                break;
+
+            case DownloadNavigationFailureDecision.ShowImmediately:
+                ApplyNavigationFailure(
+                    completedNavGen,
+                    e.WebErrorStatus,
+                    pendingFallback,
+                    wasBypassedNavigation,
+                    failedUrl);
+                break;
+
+            case DownloadNavigationFailureDecision.Suppress:
+                _autoFallbackDownloadUrl = null;
+                break;
         }
-        else if (!string.IsNullOrEmpty(pendingFallback) && NavigationErrorFormatter.IsHttpsUpgradeFailure(e.WebErrorStatus))
+    }
+
+    private async Task CompleteDeferredNavigationFailureAsync(
+        long navGen,
+        CoreWebView2WebErrorStatus status,
+        string? pendingFallback,
+        bool wasBypassedNavigation,
+        string failedUrl,
+        CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(DownloadNavigationTracker.DefaultGracePeriod, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_disposed || !_downloadNavigation.TryConsumePendingFailure(navGen))
+            return;
+
+        ApplyNavigationFailure(navGen, status, pendingFallback, wasBypassedNavigation, failedUrl);
+    }
+
+    private void ApplyNavigationFailure(
+        long navGen,
+        CoreWebView2WebErrorStatus status,
+        string? pendingFallback,
+        bool wasBypassedNavigation,
+        string failedUrl)
+    {
+        var errName = status.ToString();
+        _app.AdaptiveShield.RecordBlockedNavigationFailure(Tab.Id, errName);
+        EvaluateAdaptiveRecoveryPrompt();
+        if (!_isPrivate && _app.Settings.SiteDiagnosticsEnabled)
+            _app.SiteDiagnostics.RecordNavigationFailure(_currentDocumentHost, errName);
+
+        if (!string.IsNullOrEmpty(pendingFallback) && NavigationErrorFormatter.IsHttpsUpgradeFailure(status))
         {
             if (IsDownloadFallbackCandidate(pendingFallback) &&
                 !string.Equals(_autoFallbackDownloadUrl, pendingFallback, StringComparison.OrdinalIgnoreCase))
@@ -1181,21 +1240,44 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
             _autoFallbackDownloadUrl = null;
             _activeErrorUsedHttpBypass = false;
-            ShowErrorState(NavigationErrorFormatter.Format(e.WebErrorStatus, pendingFallback, isHttpsUpgradeWarning: true));
+            _downloadNavigation.MarkErrorShown(navGen, status);
+            ShowErrorState(NavigationErrorFormatter.Format(status, pendingFallback, isHttpsUpgradeWarning: true));
+            return;
         }
-        else if (NavigationErrorFormatter.ShouldShowErrorPage(e.WebErrorStatus, e.HttpStatusCode, downloadClaimed))
+
+        _autoFallbackDownloadUrl = null;
+        _activeErrorUsedHttpBypass = wasBypassedNavigation;
+        _downloadNavigation.MarkErrorShown(navGen, status);
+        ShowErrorState(NavigationErrorFormatter.Format(status, failedUrl, isHttpsUpgradeWarning: false));
+    }
+
+    private void RestorePaneAfterDownloadAbort(CoreWebView2 core)
+    {
+        _autoFallbackDownloadUrl = null;
+        Tab.IsLoading = false;
+        ClearErrorState();
+        Tab.SuggestedRecoveryMode = null;
+        Tab.BreakageSummary = null;
+
+        if (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
         {
-            _autoFallbackDownloadUrl = null;
-            var failedUrl = !string.IsNullOrEmpty(_lastNavigatedUrl)
-                ? _lastNavigatedUrl
-                : (!string.IsNullOrEmpty(_pendingDocumentNavigationUrl) ? _pendingDocumentNavigationUrl : Tab.Url);
-            _activeErrorUsedHttpBypass = wasBypassedNavigation;
-            ShowErrorState(NavigationErrorFormatter.Format(e.WebErrorStatus, failedUrl, isHttpsUpgradeWarning: false));
+            if (_isPopup)
+                CloseRequested?.Invoke(this, EventArgs.Empty);
+            else
+                _ = NavigateAsync("search://newtab");
+            return;
         }
-        else
-        {
-            _autoFallbackDownloadUrl = null;
-        }
+
+        Tab.Url = core.Source;
+        Tab.DisplayHost = SearchEngineService.GetDisplayHost(core.Source);
+        Tab.Title = string.IsNullOrWhiteSpace(core.DocumentTitle) ? Tab.DisplayHost : core.DocumentTitle;
+        Tab.Monogram = SearchEngineService.GetMonogram(Tab.Title, Tab.Url);
+        Tab.CanGoBack = core.CanGoBack;
+        Tab.CanGoForward = core.CanGoForward;
+        _currentDocumentHost = Uri.TryCreate(core.Source, UriKind.Absolute, out var srcUri) ? srcUri.Host : null;
+        UpdateSplitHeaderLabels();
+        if (_webView != null && !Tab.IsNewTabPage)
+            _webView.Visibility = Visibility.Visible;
     }
 
     private void Core_ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
@@ -1218,6 +1300,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                 TearDownWebView();
             }
 
+            _downloadNavigation.Reset();
             ShowErrorState(NavigationErrorFormatter.FormatProcessCrash(url));
         }
     }
@@ -1248,6 +1331,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
     private void ClearErrorState()
     {
+        _downloadNavigation.ClearShownError();
         if (!_hasActiveError && _errorView.Visibility != Visibility.Visible)
             return;
 
@@ -1306,7 +1390,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         var spaceId = _space.Id;
         bool CanDecide() => !_disposed && documentVersion == _permissionDocumentVersion &&
             spaceId == _space.Id && ReferenceEquals(core, _webView?.CoreWebView2) &&
-            PermissionService.CanRequestPermission(origin, core.Source, kind, userInitiated, IsForegroundPane());
+            WebView2PermissionService.CanRequestPermission(origin, core.Source, kind, userInitiated, IsForegroundPane());
 
         if (!CanDecide()) return;
         var deferral = e.GetDeferral();
@@ -1433,8 +1517,16 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
     private void Core_DownloadStarting(object? sender, CoreWebView2DownloadStartingEventArgs e)
     {
-        _downloadClaimedNavigation = true;
+        bool shouldRecoverPane = _downloadNavigation.MarkDownloadStarting();
         e.Handled = true;
+        AttachDownloadTracking(e);
+
+        if (shouldRecoverPane && sender is CoreWebView2 core)
+            RestorePaneAfterDownloadAbort(core);
+    }
+
+    private void AttachDownloadTracking(CoreWebView2DownloadStartingEventArgs e)
+    {
         var op = e.DownloadOperation;
         var app = _app;
         var resultPath = e.ResultFilePath ?? string.Empty;
@@ -1747,7 +1839,14 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
     private async Task CapturePreviewAfterLoadAsync()
     {
-        await Task.Delay(600);
+        try
+        {
+            await Task.Delay(600, _lifetime.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
         await CaptureTabPreviewAsync();
     }
 
@@ -2391,7 +2490,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         core.Settings.IsPasswordAutosaveEnabled = !_isPrivate && _app.Settings.PasswordAutosaveEnabled;
         core.Settings.IsGeneralAutofillEnabled = !_isPrivate && _app.Settings.GeneralAutofillEnabled;
         core.Profile.PreferredTrackingPreventionLevel =
-            PrivacyHeaderService.ParseTrackingPreventionLevel(_app.Settings.TrackingPreventionLevel);
+            WebView2PrivacyHeaderService.ParseTrackingPreventionLevel(_app.Settings.TrackingPreventionLevel);
 
         var mod = string.Equals(_app.Settings.PeekModifier, "Alt", StringComparison.OrdinalIgnoreCase) ? "Alt" : "Shift";
         var gpc = _app.Settings.SendGlobalPrivacyControl ? "true" : "false";
@@ -2455,12 +2554,53 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         }
     }
 
+    /// <summary>
+    /// Discards the backing WebView2 instance for an idle non-state-sensitive tab, releasing its renderer process.
+    /// </summary>
+    public Task<bool> TryDiscardAsync()
+    {
+        if (_disposed || Tab.IsNewTabPage || Tab.IsPlayingAudio || Visibility == Visibility.Visible)
+            return Task.FromResult(false);
+
+        if (_webView == null)
+            return Task.FromResult(false);
+
+        string? effectiveHost = Uri.TryCreate(Tab.Url, UriKind.Absolute, out var discardUri) && !string.IsNullOrWhiteSpace(discardUri.Host)
+            ? discardUri.Host
+            : (string.IsNullOrWhiteSpace(Tab.DisplayHost) ? null : Tab.DisplayHost);
+
+        if (AdaptiveShieldService.IsStateSensitiveSession(Tab, Tab.Url, effectiveHost))
+            return Task.FromResult(false);
+
+        TearDownWebView();
+        Tab.IsSleeping = true;
+        Tab.IsLoading = false;
+        return Task.FromResult(true);
+    }
+
     public void WakeIfSleeping()
     {
+        if (_disposed)
+            return;
+
         if (_webView?.CoreWebView2 is { IsSuspended: true } core)
         {
             try { core.Resume(); } catch { }
+            SetMemoryUsageTarget(lowMemory: false);
+            Tab.IsSleeping = false;
+            return;
         }
+
+        if (_webView == null && Tab.IsSleeping)
+        {
+            Tab.IsSleeping = false;
+            if (!Tab.IsNewTabPage && !string.IsNullOrWhiteSpace(Tab.Url))
+            {
+                _ = NavigateAsync(Tab.Url);
+            }
+            return;
+        }
+
         SetMemoryUsageTarget(lowMemory: false);
         Tab.IsSleeping = false;
     }
@@ -2509,17 +2649,33 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         _disposed = true;
         _app.AdaptiveShield.RemoveTab(Tab.Id);
         _lifetime.Cancel();
+        _downloadNavigation.Dispose();
         _app.UpdateAvailable -= App_UpdateAvailable;
         _app.UpdateBannerDismissalChanged -= App_UpdateBannerDismissalChanged;
+        _newTabView.Dispose();
         TearDownWebView();
+        _hoverStatusPopup.IsOpen = false;
+        _hoverStatusPopup.PlacementTarget = null;
+        _hoverStatusPopup.Child = null;
+        _contentHost.Children.Clear();
+        Children.Clear();
+        PermissionPromptHandler = null;
+        SpacesProvider = null;
+        CreatePopupPaneHandler = null;
+        Tab.PreviewImage = null;
     }
 
     private void TearDownWebView()
     {
+        _downloadNavigation.Reset();
+        _dialogSubscription?.Dispose();
+        _dialogSubscription = null;
         _cspRuleInterceptor?.Dispose();
         _cspRuleInterceptor = null;
         _initTask = null;
-        _spellCheckScriptId = null;
+        _pendingDocumentNavigationId = null;
+        _pendingDocumentNavigationUrl = null;
+        _currentDocumentHost = null;
 
         if (_consoleEventReceiver != null)
         {
@@ -2536,6 +2692,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             _webView.PreviewKeyDown -= WebView_KeyDown;
             _webView.KeyDown -= WebView_KeyDown;
             _webView.ZoomFactorChanged -= WebView_ZoomFactorChanged;
+            _webView.PreviewMouseDown -= WebView_PreviewMouseDown;
+            _webView.GotFocus -= WebView_GotFocus;
             try
             {
                 var core = _webView.CoreWebView2;
@@ -2549,11 +2707,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                     {
                         try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
                     }
-                    if (_fingerprintScriptId != null)
+                    foreach (var scriptId in new[] { _spellCheckScriptId, _linkPeekScriptId, _downloadHintScriptId, _passwordCaptureScriptId, _fingerprintScriptId })
                     {
-                        try { core.RemoveScriptToExecuteOnDocumentCreated(_fingerprintScriptId); } catch { }
-                        _fingerprintScriptId = null;
-                        _fingerprintScriptKey = null;
+                        if (!string.IsNullOrEmpty(scriptId))
+                        {
+                            try { core.RemoveScriptToExecuteOnDocumentCreated(scriptId); } catch { }
+                        }
                     }
                     core.WebResourceRequested -= Core_WebResourceRequested;
                     core.WebResourceResponseReceived -= Core_WebResourceResponseReceived;
@@ -2583,6 +2742,12 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             }
             finally
             {
+                _spellCheckScriptId = null;
+                _linkPeekScriptId = null;
+                _downloadHintScriptId = null;
+                _passwordCaptureScriptId = null;
+                _fingerprintScriptId = null;
+                _fingerprintScriptKey = null;
                 _preloadedAdBlockScripts.Clear();
                 _adBlockNavigationScripts.Clear();
                 _contentHost.Children.Remove(_webView);

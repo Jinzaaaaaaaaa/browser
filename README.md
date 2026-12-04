@@ -1,12 +1,17 @@
-# Search Browser (Windows)
+# Xer (`Search Browser`) — Windows & Android
 
-A fast, lightweight, local-first, minimalist web browser for Windows inspired by [driceroland/Search](https://github.com/driceroland/Search) and Brave Origin's debloated privacy philosophy, built with **C# / WPF (.NET 10 LTS)** and Windows' native **Microsoft Edge WebView2** runtime.
+A fast, lightweight, local-first, minimalist web browser for **Windows** and **Android**, inspired by [driceroland/Search](https://github.com/driceroland/Search) and Brave Origin's debloated privacy philosophy.
+
+- **Windows Desktop (`Xer.exe`):** Built with **C# / WPF (.NET 10 LTS)**, **Microsoft Edge WebView2**, and the shared Rust `adblock` native engine.
+- **Android Mobile (`Xer.Mobile`):** Built with **.NET 10 MAUI (Android)**, Android `WebView` request interception, **Android Keystore** vault encryption, and cross-compiled `libsearch_browser_adblock.so` (`arm64-v8a` & `x86_64`).
 
 ---
 
 ## Quick Start
 
-- **Launch:** Double-click **`Search Browser.lnk`** in `C:\Search Browser\` or run **`dist\SearchBrowser.exe`**.
+- **Windows Launch:** Double-click **`Xer.lnk`** in `C:\Search Browser\` or run **`dist\Xer.exe`** (or install via `SearchBrowserSetup.exe` from [GitHub Releases](https://github.com/Jinzaaaaaaaaa/browser/releases)).
+- **Android Install:** Download **`Xer-Android-1.4.7.apk`** (and optional `.sha256`) from [GitHub Releases](https://github.com/Jinzaaaaaaaaa/browser/releases), allow app installs from your file manager/browser if prompted, and open the APK to install **Xer** on Android 8.0+ (API 26+).
+- **Cross-Device Backups:** Export a passphrase-encrypted `.xerbackup` bundle on Desktop (`Settings → Import & Backup`) and import it directly on Android (`Settings → Backup & Sync Compatibility`), or vice versa.
 - **Local Data:** Settings, Spaces, open/pinned tabs, history, encrypted DPAPI vault (`vault.dat`), filter lists (`FilterLists\`), unpacked extensions (`Extensions\`), favicons (`FaviconCache\`), and isolated per-Space WebView2 profiles (`Profiles\`) live inside `C:\Search Browser\Data\`. The app applies a current-user and SYSTEM access-control list; Settings reports if Windows could not apply it. It has no cloud account or telemetry service.
 
 ---
@@ -103,7 +108,9 @@ cd "C:\Search Browser"
 .\build.ps1 -SelfContained -OutputDirectory 'dist\portable' # Bundled .NET runtime
 .\build.ps1 -Slim -OutputDirectory 'dist\slim'             # Uses an installed .NET runtime
 .\build.ps1 -Clean                  # Removes existing dist before publishing
-.\build.ps1 -CreateShortcuts        # Also refreshes project, Start Menu, and Desktop shortcuts
+.\build.ps1 -PackageRelease            # Builds Desktop + Android APK release artifacts into dist\release\
+.\build.ps1 -PackageMobile             # Builds and packages Xer-Android-<version>.apk + .sha256 only
+.\build.ps1 -CreateShortcuts           # Also refreshes project, Start Menu, and Desktop shortcuts
 .\build.ps1 -RegisterAppPaths       # Also registers HKCU App Paths entries
 ```
 

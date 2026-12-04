@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SearchBrowser\SearchBrowser.csproj" />
+    <ProjectReference Include="..\..\src\SearchBrowser.Core\SearchBrowser.Core.csproj" />
   </ItemGroup>
 
   <ItemGroup>

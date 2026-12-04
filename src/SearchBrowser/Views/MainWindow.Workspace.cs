@@ -1058,7 +1058,9 @@ public partial class MainWindow : Window
 
         if (!tab.IsNewTabPage)
         {
-            _closedTabStack.Push(new ClosedTabRecord(space.Id, tab.Url, tab.Title, tab.IsPinned, tab.FolderId));
+            _closedTabStack.AddFirst(new ClosedTabRecord(space.Id, tab.Url, tab.Title, tab.IsPinned, tab.FolderId));
+            while (_closedTabStack.Count > MaxClosedTabHistory)
+                _closedTabStack.RemoveLast();
         }
 
         space.SplitTabIds.Remove(tab.Id);
@@ -1145,6 +1147,8 @@ public partial class MainWindow : Window
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
+            anim.Completed += (_, _) =>
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateTopBarPill(animate: false));
             BeginAnimation(TopTabWidthProperty, anim);
         }
         else
@@ -1186,20 +1190,23 @@ public partial class MainWindow : Window
             return;
         }
 
-        FrameworkElement targetElement = cp;
+        FrameworkElement sizeElement = cp;
+        Thickness childMargin = default;
         if (VisualTreeHelper.GetChildrenCount(cp) > 0 && VisualTreeHelper.GetChild(cp, 0) is FrameworkElement childRow)
         {
-            targetElement = childRow;
+            sizeElement = childRow;
+            childMargin = childRow.Margin;
         }
 
         try
         {
-            var transform = targetElement.TransformToAncestor(TopBarTabsContainer);
+            // Measure ContentPresenter layout slot so FLIP TranslateTransform animations on childRow don't offset the pill.
+            var transform = cp.TransformToAncestor(TopBarTabsContainer);
             var pos = transform.Transform(new Point(0, 0));
-            double targetX = pos.X;
-            double targetWidth = !double.IsNaN(targetElement.Width) && targetElement.Width > 0
-                ? Math.Min(targetElement.ActualWidth, targetElement.Width)
-                : targetElement.ActualWidth;
+            double targetX = pos.X + childMargin.Left;
+            double targetWidth = !double.IsNaN(sizeElement.Width) && sizeElement.Width > 0
+                ? Math.Min(sizeElement.ActualWidth, sizeElement.Width)
+                : sizeElement.ActualWidth;
             if (targetWidth <= 0) targetWidth = TopTabWidth;
 
             void SnapTopPill()
@@ -1315,22 +1322,25 @@ public partial class MainWindow : Window
             return;
         }
 
-        FrameworkElement targetElement = cp;
+        FrameworkElement sizeElement = cp;
+        Thickness childMargin = default;
         if (VisualTreeHelper.GetChildrenCount(cp) > 0 && VisualTreeHelper.GetChild(cp, 0) is FrameworkElement childRow)
         {
-            targetElement = childRow;
+            sizeElement = childRow;
+            childMargin = childRow.Margin;
         }
 
         try
         {
-            var transform = targetElement.TransformToAncestor(SidebarTabsContainer);
+            // Measure ContentPresenter layout slot so FLIP/load TranslateTransform animations on childRow don't offset the pill.
+            var transform = cp.TransformToAncestor(SidebarTabsContainer);
             var pos = transform.Transform(new Point(0, 0));
-            double targetX = pos.X;
-            double targetY = pos.Y;
-            double targetWidth = targetElement.ActualWidth;
-            double targetHeight = !double.IsNaN(targetElement.Height) && targetElement.Height > 0
-                ? Math.Min(targetElement.ActualHeight, targetElement.Height)
-                : targetElement.ActualHeight;
+            double targetX = pos.X + childMargin.Left;
+            double targetY = pos.Y + childMargin.Top;
+            double targetWidth = sizeElement.ActualWidth;
+            double targetHeight = !double.IsNaN(sizeElement.Height) && sizeElement.Height > 0
+                ? Math.Min(sizeElement.ActualHeight, sizeElement.Height)
+                : sizeElement.ActualHeight;
 
             void SnapSidePill()
             {
@@ -1721,10 +1731,10 @@ public partial class MainWindow : Window
 
     private void ReopenLastClosedTab()
     {
-        if (_closedTabStack.Count == 0)
+        if (_closedTabStack.Count == 0 || _closedTabStack.First is not { Value: var rec })
             return;
 
-        var rec = _closedTabStack.Pop();
+        _closedTabStack.RemoveFirst();
         var space = _app.Session.Spaces.FirstOrDefault(s => s.Id == rec.SpaceId) ?? _activeSpace;
         if (space.Id != _activeSpace.Id)
             SwitchToSpace(space, focusContent: false);
@@ -2224,18 +2234,23 @@ public partial class MainWindow : Window
         if (_isClosing || !_app.Settings.MemorySaverEnabled)
             return;
 
-        var cutoff = DateTime.UtcNow.AddMinutes(-Math.Max(1, _app.Settings.TabSleepMinutes));
+        int sleepMinutes = Math.Max(1, _app.Settings.TabSleepMinutes);
+        var suspendCutoff = DateTime.UtcNow.AddMinutes(-sleepMinutes);
+        var discardCutoff = DateTime.UtcNow.AddMinutes(-(sleepMinutes * 2));
         foreach (var pane in _panesByTabId.Values.ToList())
         {
             if (pane.Visibility == Visibility.Visible ||
                 pane.Tab.IsNewTabPage ||
-                pane.Tab.IsPlayingAudio ||
-                pane.IsSuspended)
+                pane.Tab.IsPlayingAudio)
             {
                 continue;
             }
 
-            if (pane.Tab.LastActiveUtc <= cutoff)
+            if (pane.IsSuspended && pane.Tab.LastActiveUtc <= discardCutoff)
+            {
+                await pane.TryDiscardAsync();
+            }
+            else if (!pane.IsSuspended && !pane.Tab.IsSleeping && pane.Tab.LastActiveUtc <= suspendCutoff)
             {
                 await pane.TrySleepAsync();
             }

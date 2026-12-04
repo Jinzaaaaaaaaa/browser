@@ -1,4 +1,5 @@
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
@@ -18,38 +19,11 @@ public static class WebViewPrivacyPolicyService
 {
     private static readonly ConditionalWeakTable<CoreWebView2Profile, Lazy<Task>> LegacyPermissionCleanup = new();
 
-    public static bool IsSafeHttpUrl(string? value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
-        !string.IsNullOrEmpty(uri.Host) &&
-        string.IsNullOrEmpty(uri.UserInfo);
+    public static bool IsSafeHttpUrl(string? value) => UrlPrivacyService.IsSafeHttpUrl(value);
 
-    public static bool IsSafePopupUrl(string? value) =>
-        value != null && value.Length <= 8192 &&
-        (value.Length == 0 || value.Equals("about:blank", StringComparison.OrdinalIgnoreCase) || IsSafeHttpUrl(value));
+    public static bool IsSafePopupUrl(string? value) => UrlPrivacyService.IsSafePopupUrl(value);
 
-    public static bool IsSafeTopLevelNavigationUrl(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 8192)
-            return false;
-
-        var url = value.Trim();
-        if (url.Equals("search://newtab", StringComparison.OrdinalIgnoreCase))
-            return true;
-        if (url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
-            return false;
-        if (url.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase))
-            return IsSafeTopLevelNavigationUrl(url["view-source:".Length..]);
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri))
-            return false;
-
-        if (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
-            return !string.IsNullOrEmpty(uri.Host) && string.IsNullOrEmpty(uri.UserInfo);
-        if (uri.Scheme == Uri.UriSchemeFile)
-            return string.IsNullOrEmpty(uri.UserInfo);
-        return uri.Scheme.Equals("about", StringComparison.OrdinalIgnoreCase) &&
-               url.Equals("about:blank", StringComparison.OrdinalIgnoreCase);
-    }
+    public static bool IsSafeTopLevelNavigationUrl(string? value) => UrlPrivacyService.IsSafeTopLevelNavigationUrl(value);
 
     public static Task ClearLegacyProfilePermissionsOnceAsync(CoreWebView2Profile profile)
     {
@@ -379,6 +353,51 @@ public static class WebViewPrivacyPolicyService
         }
     }
 
+    /// <summary>
+    /// Detaches WPF WebView2's built-in WindowCloseRequested handler so page scripts
+    /// calling window.close() cannot close the host MainWindow or uninitialize non-popup tabs.
+    /// </summary>
+    public static void DetachDefaultWindowCloseHandler(
+        WebView2 webView,
+        CoreWebView2 core,
+        Action<string, Exception>? logError = null)
+    {
+        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public;
+        try
+        {
+            var baseInstance = typeof(WebView2).GetField("m_webview2Base", flags)?.GetValue(webView);
+            if (baseInstance != null)
+            {
+                var handlerMethod = baseInstance.GetType().GetMethod("CoreWebView2_WindowCloseRequested", flags);
+                if (handlerMethod != null)
+                {
+                    var handler = (EventHandler<object>)Delegate.CreateDelegate(
+                        typeof(EventHandler<object>),
+                        baseInstance,
+                        handlerMethod);
+                    core.WindowCloseRequested -= handler;
+                }
+            }
+
+            if (typeof(CoreWebView2).GetField("privateWindowCloseRequested", flags)?.GetValue(core) is MulticastDelegate multicast)
+            {
+                var wpfWebViewAssembly = typeof(WebView2).Assembly;
+                foreach (var entry in multicast.GetInvocationList())
+                {
+                    if (entry.Target?.GetType().Assembly == wpfWebViewAssembly &&
+                        entry is EventHandler<object> wpfHandler)
+                    {
+                        core.WindowCloseRequested -= wpfHandler;
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            logError?.Invoke("DetachDefaultWindowCloseHandler", ex);
+        }
+    }
+
     public static async Task ApplyCorePrivacyAndAdBlockBootstrapAsync(
         CoreWebView2 core,
         WebViewEnvironmentManager envManager,
@@ -398,7 +417,7 @@ public static class WebViewPrivacyPolicyService
             ? CoreWebView2PreferredColorScheme.Dark
             : CoreWebView2PreferredColorScheme.Light;
         core.Profile.PreferredTrackingPreventionLevel =
-            PrivacyHeaderService.ParseTrackingPreventionLevel(settings.TrackingPreventionLevel);
+            WebView2PrivacyHeaderService.ParseTrackingPreventionLevel(settings.TrackingPreventionLevel);
 
         await core.AddScriptToExecuteOnDocumentCreatedAsync(
             PrivacyHeaderService.BuildGpcScript(settings.SendGlobalPrivacyControl));
@@ -487,7 +506,26 @@ public static class WebViewPrivacyPolicyService
             """;
     }
 
-    public static void AttachNativeDialogHandlers(
+    private sealed class NativeDialogSubscription(
+        CoreWebView2 core,
+        EventHandler<CoreWebView2ScriptDialogOpeningEventArgs> scriptDialog,
+        EventHandler<CoreWebView2BasicAuthenticationRequestedEventArgs> basicAuth,
+        EventHandler<CoreWebView2ClientCertificateRequestedEventArgs> clientCert) : IDisposable
+    {
+        private int _disposed;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
+
+            try { core.ScriptDialogOpening -= scriptDialog; } catch { }
+            try { core.BasicAuthenticationRequested -= basicAuth; } catch { }
+            try { core.ClientCertificateRequested -= clientCert; } catch { }
+        }
+    }
+
+    public static IDisposable AttachNativeDialogHandlers(
         CoreWebView2 core,
         Dispatcher dispatcher,
         Func<Window?> ownerProvider,
@@ -497,7 +535,7 @@ public static class WebViewPrivacyPolicyService
         core.Settings.AreDefaultScriptDialogsEnabled = false;
         core.Settings.IsStatusBarEnabled = false;
 
-        core.ScriptDialogOpening += (_, e) =>
+        EventHandler<CoreWebView2ScriptDialogOpeningEventArgs> onScriptDialog = (_, e) =>
         {
             if (isDisposed?.Invoke() == true)
                 return;
@@ -540,7 +578,7 @@ public static class WebViewPrivacyPolicyService
             });
         };
 
-        core.BasicAuthenticationRequested += (_, e) =>
+        EventHandler<CoreWebView2BasicAuthenticationRequestedEventArgs> onBasicAuth = (_, e) =>
         {
             if (isDisposed?.Invoke() == true)
                 return;
@@ -573,7 +611,7 @@ public static class WebViewPrivacyPolicyService
             });
         };
 
-        core.ClientCertificateRequested += (_, e) =>
+        EventHandler<CoreWebView2ClientCertificateRequestedEventArgs> onClientCert = (_, e) =>
         {
             if (isDisposed?.Invoke() == true)
                 return;
@@ -603,6 +641,12 @@ public static class WebViewPrivacyPolicyService
                 }
             });
         };
+
+        core.ScriptDialogOpening += onScriptDialog;
+        core.BasicAuthenticationRequested += onBasicAuth;
+        core.ClientCertificateRequested += onClientCert;
+
+        return new NativeDialogSubscription(core, onScriptDialog, onBasicAuth, onClientCert);
     }
 
     public static async Task<AuxiliaryWebViewSession> AttachAuxiliarySessionAsync(
@@ -631,6 +675,8 @@ public static class WebViewPrivacyPolicyService
         private string? _currentDocumentHost;
         private string? _initialCosmeticUrl;
         private string? _initialCosmeticScriptId;
+        private string? _spellCheckScriptId;
+        private IDisposable? _dialogSubscription;
         private CspRuleInterceptor? _cspRuleInterceptor;
 
         internal AuxiliaryWebViewSession(
@@ -651,105 +697,30 @@ public static class WebViewPrivacyPolicyService
 
         internal async Task AttachAsync()
         {
-            await _core.AddScriptToExecuteOnDocumentCreatedAsync(
+            _spellCheckScriptId = await _core.AddScriptToExecuteOnDocumentCreatedAsync(
                 BuildSpellCheckScript(_app.Settings.SpellCheckingEnabled));
 
-            AttachNativeDialogHandlers(
+            _dialogSubscription = AttachNativeDialogHandlers(
                 _core,
                 Application.Current?.Dispatcher ?? Dispatcher.CurrentDispatcher,
                 () => Application.Current?.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive && w.IsVisible)
                       ?? Application.Current?.MainWindow,
                 _isClosed);
 
-            _core.PermissionRequested += (_, e) =>
-            {
-                e.SavesInProfile = false;
-                var decision = _isPrivate ? null : PermissionService.GetDecision(
-                    e.Uri, e.PermissionKind.ToString(), _app.Settings, _space.Id);
-                e.State = decision == "Allow"
-                    ? CoreWebView2PermissionState.Allow
-                    : CoreWebView2PermissionState.Deny;
-                e.Handled = true;
-            };
-
-            _core.ScreenCaptureStarting += (_, e) =>
-            {
-                e.Cancel = true;
-            };
+            _core.PermissionRequested += Core_PermissionRequested;
+            _core.ScreenCaptureStarting += Core_ScreenCaptureStarting;
 
             _core.AddWebResourceRequestedFilter(
                 "*",
                 CoreWebView2WebResourceContext.All,
                 CoreWebView2WebResourceRequestSourceKinds.Document);
-            _core.WebResourceRequested += (_, e) =>
-            {
-                bool isMainDocument = IsMainFrameDocument(
-                    e, _core.Source, _pendingNavigationUrl, _hasPendingTopLevelNavigation);
-                if (isMainDocument)
-                {
-                    var cleanedUrl = TryCleanMainDocumentRequestUrl(e, _app.Settings, out bool _);
-                    if (cleanedUrl != null)
-                        _pendingNavigationUrl = cleanedUrl;
-
-                    if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var reqUri))
-                        _currentDocumentHost = reqUri.Host;
-                }
-
-                var host = !string.IsNullOrEmpty(_currentDocumentHost)
-                    ? _currentDocumentHost
-                    : (Uri.TryCreate(_core.Source, UriKind.Absolute, out var u) ? u.Host : null);
-
-                ApplyFilterRequest(_core, e, _app.AdBlock, _app.Settings, host, out string _, isMainDocument);
-
-                if (isMainDocument)
-                {
-                    _pendingNavigationUrl = e.Request.Uri;
-                    if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var updatedUri))
-                        _currentDocumentHost = updatedUri.Host;
-                }
-            };
-
-            _core.WebMessageReceived += (_, e) => HandleGenericCosmeticWebMessage(
-                _core, e, _app.FilterLists, _app.Settings, _app.Storage.LogError);
-
-            _core.DOMContentLoaded += (_, _) =>
-            {
-                _hasPendingTopLevelNavigation = false;
-                ApplyNativeCosmeticsAfterLoad();
-            };
-
-            _core.NavigationStarting += (_, e) =>
-            {
-                if (!IsSafeHttpUrl(e.Uri))
-                {
-                    e.Cancel = true;
-                    return;
-                }
-
-                _pendingNavigationUrl = e.Uri;
-                _hasPendingTopLevelNavigation = true;
-                if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var navUri))
-                    _currentDocumentHost = navUri.Host;
-            };
-
-            _core.SourceChanged += (_, _) =>
-            {
-                if (Uri.TryCreate(_core.Source, UriKind.Absolute, out var srcUri))
-                    _currentDocumentHost = srcUri.Host;
-            };
-
-            _core.NavigationCompleted += (_, _) =>
-            {
-                _pendingNavigationUrl = null;
-                _hasPendingTopLevelNavigation = false;
-            };
-
-            _core.NewWindowRequested += (_, e) =>
-            {
-                e.Handled = true;
-                if (e.IsUserInitiated && IsSafeHttpUrl(e.Uri))
-                    _core.Navigate(e.Uri);
-            };
+            _core.WebResourceRequested += Core_WebResourceRequested;
+            _core.WebMessageReceived += Core_WebMessageReceived;
+            _core.DOMContentLoaded += Core_DOMContentLoaded;
+            _core.NavigationStarting += Core_NavigationStarting;
+            _core.SourceChanged += Core_SourceChanged;
+            _core.NavigationCompleted += Core_NavigationCompleted;
+            _core.NewWindowRequested += Core_NewWindowRequested;
 
             if ((_app.Settings.AdBlockEnabled || _app.Settings.TrackerBlockEnabled) &&
                 _app.FilterLists.IsNativeEngineAvailable)
@@ -757,6 +728,92 @@ public static class WebViewPrivacyPolicyService
                 _cspRuleInterceptor = await CspRuleInterceptor.TryEnableAsync(
                     _core, _app.FilterLists, () => _app.Settings, _app.Storage.LogError);
             }
+        }
+
+        private void Core_PermissionRequested(object? sender, CoreWebView2PermissionRequestedEventArgs e)
+        {
+            e.SavesInProfile = false;
+            var decision = _isPrivate ? null : PermissionService.GetDecision(
+                e.Uri, e.PermissionKind.ToString(), _app.Settings, _space.Id);
+            e.State = decision == "Allow"
+                ? CoreWebView2PermissionState.Allow
+                : CoreWebView2PermissionState.Deny;
+            e.Handled = true;
+        }
+
+        private void Core_ScreenCaptureStarting(object? sender, CoreWebView2ScreenCaptureStartingEventArgs e)
+        {
+            e.Cancel = true;
+        }
+
+        private void Core_WebResourceRequested(object? sender, CoreWebView2WebResourceRequestedEventArgs e)
+        {
+            bool isMainDocument = IsMainFrameDocument(
+                e, _core.Source, _pendingNavigationUrl, _hasPendingTopLevelNavigation);
+            if (isMainDocument)
+            {
+                var cleanedUrl = TryCleanMainDocumentRequestUrl(e, _app.Settings, out bool _);
+                if (cleanedUrl != null)
+                    _pendingNavigationUrl = cleanedUrl;
+
+                if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var reqUri))
+                    _currentDocumentHost = reqUri.Host;
+            }
+
+            var host = !string.IsNullOrEmpty(_currentDocumentHost)
+                ? _currentDocumentHost
+                : (Uri.TryCreate(_core.Source, UriKind.Absolute, out var u) ? u.Host : null);
+
+            ApplyFilterRequest(_core, e, _app.AdBlock, _app.Settings, host, out string _, isMainDocument);
+
+            if (isMainDocument)
+            {
+                _pendingNavigationUrl = e.Request.Uri;
+                if (Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out var updatedUri))
+                    _currentDocumentHost = updatedUri.Host;
+            }
+        }
+
+        private void Core_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e) =>
+            HandleGenericCosmeticWebMessage(_core, e, _app.FilterLists, _app.Settings, _app.Storage.LogError);
+
+        private void Core_DOMContentLoaded(object? sender, CoreWebView2DOMContentLoadedEventArgs e)
+        {
+            _hasPendingTopLevelNavigation = false;
+            ApplyNativeCosmeticsAfterLoad();
+        }
+
+        private void Core_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            if (!IsSafeHttpUrl(e.Uri))
+            {
+                e.Cancel = true;
+                return;
+            }
+
+            _pendingNavigationUrl = e.Uri;
+            _hasPendingTopLevelNavigation = true;
+            if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var navUri))
+                _currentDocumentHost = navUri.Host;
+        }
+
+        private void Core_SourceChanged(object? sender, CoreWebView2SourceChangedEventArgs e)
+        {
+            if (Uri.TryCreate(_core.Source, UriKind.Absolute, out var srcUri))
+                _currentDocumentHost = srcUri.Host;
+        }
+
+        private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            _pendingNavigationUrl = null;
+            _hasPendingTopLevelNavigation = false;
+        }
+
+        private void Core_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            if (e.IsUserInitiated && IsSafeHttpUrl(e.Uri))
+                _core.Navigate(e.Uri);
         }
 
         public async Task NavigateInitialAsync(string cleanedUrl)
@@ -834,6 +891,24 @@ public static class WebViewPrivacyPolicyService
 
         public void Dispose()
         {
+            _dialogSubscription?.Dispose();
+            _dialogSubscription = null;
+
+            try { _core.PermissionRequested -= Core_PermissionRequested; } catch { }
+            try { _core.ScreenCaptureStarting -= Core_ScreenCaptureStarting; } catch { }
+            try { _core.WebResourceRequested -= Core_WebResourceRequested; } catch { }
+            try { _core.WebMessageReceived -= Core_WebMessageReceived; } catch { }
+            try { _core.DOMContentLoaded -= Core_DOMContentLoaded; } catch { }
+            try { _core.NavigationStarting -= Core_NavigationStarting; } catch { }
+            try { _core.SourceChanged -= Core_SourceChanged; } catch { }
+            try { _core.NavigationCompleted -= Core_NavigationCompleted; } catch { }
+            try { _core.NewWindowRequested -= Core_NewWindowRequested; } catch { }
+
+            if (!string.IsNullOrEmpty(_spellCheckScriptId))
+            {
+                try { _core.RemoveScriptToExecuteOnDocumentCreated(_spellCheckScriptId); } catch { }
+                _spellCheckScriptId = null;
+            }
             if (!string.IsNullOrEmpty(_initialCosmeticScriptId))
             {
                 try { _core.RemoveScriptToExecuteOnDocumentCreated(_initialCosmeticScriptId); } catch { }

@@ -14,6 +14,7 @@ namespace SearchBrowser.Services;
 public sealed class FaviconService
 {
     private const int MaxIconBytes = 512 * 1024;
+    private const int MaxMemoryCacheEntries = 512;
     private static readonly HttpClient Http = new(new SocketsHttpHandler
     {
         UseCookies = false,
@@ -21,7 +22,9 @@ public sealed class FaviconService
         Credentials = null
     }) { Timeout = TimeSpan.FromSeconds(5) };
     private readonly StorageService _storage;
-    private readonly ConcurrentDictionary<string, ImageSource> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly object _cacheLock = new();
+    private readonly Dictionary<string, ImageSource> _memoryCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Queue<string> _cacheOrder = new();
 
     public FaviconService(StorageService storage)
     {
@@ -33,8 +36,11 @@ public sealed class FaviconService
         if (string.IsNullOrWhiteSpace(hostOrUrl))
             return null;
 
-        if (_memoryCache.TryGetValue(hostOrUrl, out var cached))
-            return cached;
+        lock (_cacheLock)
+        {
+            if (_memoryCache.TryGetValue(hostOrUrl, out var cached))
+                return cached;
+        }
 
         var diskPath = GetDiskPath(hostOrUrl);
         if (File.Exists(diskPath))
@@ -42,7 +48,7 @@ public sealed class FaviconService
             var img = LoadFrozenBitmap(diskPath);
             if (img != null)
             {
-                _memoryCache[hostOrUrl] = img;
+                CacheInMemory(hostOrUrl, img);
                 return img;
             }
         }
@@ -80,7 +86,7 @@ public sealed class FaviconService
             var diskPath = GetDiskPath(key);
             File.WriteAllBytes(diskPath, bytes);
 
-            _memoryCache[key] = img;
+            CacheInMemory(key, img);
             return img;
         }
         catch
@@ -119,12 +125,29 @@ public sealed class FaviconService
             var diskPath = GetDiskPath(key);
             await File.WriteAllBytesAsync(diskPath, bytes);
 
-            _memoryCache[key] = img;
+            CacheInMemory(key, img);
             return img;
         }
         catch
         {
             return null;
+        }
+    }
+
+    private void CacheInMemory(string key, ImageSource image)
+    {
+        lock (_cacheLock)
+        {
+            if (!_memoryCache.ContainsKey(key))
+            {
+                _cacheOrder.Enqueue(key);
+                while (_memoryCache.Count >= MaxMemoryCacheEntries && _cacheOrder.Count > 0)
+                {
+                    var oldest = _cacheOrder.Dequeue();
+                    _memoryCache.Remove(oldest);
+                }
+            }
+            _memoryCache[key] = image;
         }
     }
 

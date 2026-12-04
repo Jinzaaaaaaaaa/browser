@@ -8,6 +8,7 @@ param(
     [switch]$CreateShortcuts,
     [switch]$RegisterAppPaths,
     [switch]$PackageRelease,
+    [switch]$PackageMobile,
     [string]$GitHubRepo = "",
     [switch]$NoRestore
 )
@@ -155,6 +156,13 @@ if (Test-Path -LiteralPath $dist) {
     }
 }
 
+foreach ($legacyFile in @("SearchBrowser.exe", "SearchBrowser.dll", "SearchBrowser.pdb", "SearchBrowser.deps.json", "SearchBrowser.runtimeconfig.json")) {
+    $legacyPath = Join-Path $dist $legacyFile
+    if (Test-Path $legacyPath) {
+        Remove-Item $legacyPath -Force -ErrorAction SilentlyContinue
+    }
+}
+
 & $dotnet publish $csproj -c Release -r win-x64 --self-contained $selfContainedFlag -o $dist @extraMsBuildArgs
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -207,10 +215,76 @@ if ($PackageRelease) {
     Write-Host "  - SearchBrowser-win-x64.zip.sha256" -ForegroundColor Gray
 }
 
+if ($PackageMobile -or $PackageRelease) {
+    $mobileCsproj = Join-Path $root "src\Xer.Mobile\Xer.Mobile.csproj"
+    if (Test-Path -LiteralPath $mobileCsproj) {
+        $sdkDir = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } elseif (Test-Path "$env:LOCALAPPDATA\Android\Sdk") { "$env:LOCALAPPDATA\Android\Sdk" } else { "" }
+        $workloadOutput = (& $dotnet workload list 2>$null) -join "`n"
+        $hasMauiAndroid = $workloadOutput -match '\bmaui-android\b'
+
+        if ($hasMauiAndroid -and -not [string]::IsNullOrWhiteSpace($sdkDir)) {
+            $ndkRoot = Join-Path $sdkDir "ndk"
+            if (Test-Path -LiteralPath $ndkRoot) {
+                $latestNdk = Get-ChildItem -LiteralPath $ndkRoot -Directory | Sort-Object Name -Descending | Select-Object -First 1
+                if ($latestNdk) {
+                    $ndkBin = Join-Path $latestNdk.FullName "toolchains\llvm\prebuilt\windows-x86_64\bin"
+                    $armClang = Join-Path $ndkBin "aarch64-linux-android26-clang.cmd"
+                    $x64Clang = Join-Path $ndkBin "x86_64-linux-android26-clang.cmd"
+                    if ((Test-Path -LiteralPath $armClang) -and (Test-Path -LiteralPath $x64Clang)) {
+                        $cargoToml = Join-Path $root "src\SearchBrowser.NativeAdBlock\Cargo.toml"
+                        $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $armClang
+                        $env:CARGO_TARGET_X86_64_LINUX_ANDROID_LINKER = $x64Clang
+                        $env:CC_aarch64_linux_android = $armClang
+                        $env:CC_x86_64_linux_android = $x64Clang
+                        $env:AR_aarch64_linux_android = Join-Path $ndkBin "llvm-ar.exe"
+                        $env:AR_x86_64_linux_android = Join-Path $ndkBin "llvm-ar.exe"
+                        Write-Host "Building Android Rust ad-block libraries..." -ForegroundColor Cyan
+                        & cargo build --manifest-path $cargoToml --release --locked --target aarch64-linux-android
+                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                        & cargo build --manifest-path $cargoToml --release --locked --target x86_64-linux-android
+                        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+                    }
+                }
+            }
+
+            Write-Host "Building Xer.Mobile Android APK (Release)..." -ForegroundColor Cyan
+            [string[]]$mobileArgs = @("build", $mobileCsproj, "-c", "Release", "-m:1")
+            if ($NoRestore) { $mobileArgs += "--no-restore" }
+            & $dotnet @mobileArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+            [xml]$mobileXml = Get-Content -LiteralPath $mobileCsproj
+            $mobileVer = $mobileXml.Project.PropertyGroup.ApplicationDisplayVersion | Where-Object { $_ } | Select-Object -First 1
+            if ([string]::IsNullOrWhiteSpace($mobileVer)) { $mobileVer = "1.4.7" }
+
+            $signedApk = Join-Path $root "src\Xer.Mobile\bin\Release\net10.0-android\com.xer.browser-Signed.apk"
+            if (Test-Path -LiteralPath $signedApk) {
+                $releaseDir = Join-Path $dist "release"
+                New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
+                $apkName = "Xer-Android-$mobileVer.apk"
+                $apkDest = Join-Path $releaseDir $apkName
+                $apkShaDest = Join-Path $releaseDir "$apkName.sha256"
+                Copy-Item -LiteralPath $signedApk -Destination $apkDest -Force
+                $apkHash = (Get-FileHash -LiteralPath $apkDest -Algorithm SHA256).Hash.ToLowerInvariant()
+                Set-Content -LiteralPath $apkShaDest -Value "$apkHash  $apkName" -Encoding Ascii
+                $apkMb = [Math]::Round(((Get-Item -LiteralPath $apkDest).Length / 1MB), 2)
+                Write-Host "  - $apkName ($apkMb MB)" -ForegroundColor Gray
+                Write-Host "  - $apkName.sha256" -ForegroundColor Gray
+            }
+        }
+        elseif ($PackageMobile) {
+            throw "Android SDK or dotnet 'maui-android' workload was not found. Install 'maui-android' and Android SDK before running -PackageMobile."
+        }
+        else {
+            Write-Warning "Skipping Android APK packaging: 'maui-android' workload or Android SDK not detected."
+        }
+    }
+}
+
 $distMb = [Math]::Round(((Get-ChildItem $dist -Recurse -File | Measure-Object Length -Sum).Sum / 1MB), 2)
 
 # Refresh shortcuts
-$exePath = Join-Path $dist "SearchBrowser.exe"
+$exePath = Join-Path $dist "Xer.exe"
 $xerIcoPath = Join-Path $root "src\SearchBrowser\Assets\xer.ico"
 $appIcoPath = Join-Path $root "src\SearchBrowser\Assets\app.ico"
 if ((Test-Path -LiteralPath $appIcoPath) -and (-not (Test-Path -LiteralPath $xerIcoPath) -or (Get-Item -LiteralPath $appIcoPath).LastWriteTimeUtc -gt (Get-Item -LiteralPath $xerIcoPath).LastWriteTimeUtc)) {
@@ -297,7 +371,7 @@ if ($CreateShortcuts) {
 if ($RegisterAppPaths) {
     try {
         $appPaths = "HKCU:\Software\Microsoft\Windows\CurrentVersion\App Paths"
-        foreach ($cmdName in @("SearchBrowser.exe", "xer.exe", "search.exe")) {
+        foreach ($cmdName in @("Xer.exe", "xer.exe", "search.exe", "SearchBrowser.exe")) {
             $keyPath = Join-Path $appPaths $cmdName
             if (-not (Test-Path $keyPath)) {
                 New-Item -Path $keyPath -Force | Out-Null
@@ -305,7 +379,7 @@ if ($RegisterAppPaths) {
             Set-ItemProperty -Path $keyPath -Name "(Default)" -Value $exePath
             Set-ItemProperty -Path $keyPath -Name "Path" -Value $dist
         }
-        Write-Host "Registered Windows App Paths for SearchBrowser.exe, xer.exe, and search.exe" -ForegroundColor Yellow
+        Write-Host "Registered Windows App Paths for Xer.exe, xer.exe, search.exe, and SearchBrowser.exe" -ForegroundColor Yellow
     } catch {
         Write-Host "Warning: Failed to register App Paths: $_" -ForegroundColor DarkYellow
     }

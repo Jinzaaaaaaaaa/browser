@@ -18,6 +18,8 @@ public partial class LinkPeekWindow : Window
     private string? _lastNavigatedUrl;
     private bool _hasActiveError;
     private bool _closed;
+    private long _navigationGeneration;
+    private readonly DownloadNavigationTracker _downloadNavigation = new();
     private WebViewPrivacyPolicyService.AuxiliaryWebViewSession? _auxSession;
 
     public event EventHandler<string>? PromoteToTabRequested;
@@ -66,6 +68,7 @@ public partial class LinkPeekWindow : Window
         Closed += (_, _) =>
         {
             _closed = true;
+            _downloadNavigation.Dispose();
             _auxSession?.Dispose();
             _auxSession = null;
             PeekWebView.PreviewKeyDown -= PeekWebView_KeyDown;
@@ -156,35 +159,49 @@ public partial class LinkPeekWindow : Window
 
             core.NavigationStarting += (_, e) =>
             {
+                long navGen = System.Threading.Interlocked.Increment(ref _navigationGeneration);
+                _downloadNavigation.BeginNavigation(navGen);
                 _lastNavigatedUrl = e.Uri;
                 _hasActiveError = false;
                 PeekErrorView.Visibility = Visibility.Collapsed;
                 PeekWebView.Visibility = Visibility.Visible;
             };
+            core.DownloadStarting += (_, _) =>
+            {
+                if (_downloadNavigation.MarkDownloadStarting())
+                    RecoverPeekFromDownloadAbort(core);
+            };
             core.NavigationCompleted += (_, e) =>
             {
+                long completedNavGen = System.Threading.Interlocked.Read(ref _navigationGeneration);
                 if (e.IsSuccess)
                 {
+                    _downloadNavigation.OnNavigationSucceeded(completedNavGen);
                     _hasActiveError = false;
                     PeekErrorView.Visibility = Visibility.Collapsed;
                     PeekWebView.Visibility = Visibility.Visible;
                     return;
                 }
 
-                if (NavigationErrorFormatter.ShouldShowErrorPage(e.WebErrorStatus, e.HttpStatusCode))
+                var failedUrl = !string.IsNullOrWhiteSpace(_lastNavigatedUrl) ? _lastNavigatedUrl : _currentUrl;
+                switch (_downloadNavigation.EvaluateNavigationFailure(
+                    completedNavGen,
+                    e.WebErrorStatus,
+                    e.HttpStatusCode,
+                    hasPendingHttpsFallback: false))
                 {
-                    var failedUrl = !string.IsNullOrWhiteSpace(_lastNavigatedUrl) ? _lastNavigatedUrl : _currentUrl;
-                    _currentUrl = failedUrl;
-                    _hasActiveError = true;
-                    PeekWebView.Visibility = Visibility.Collapsed;
-                    PeekErrorView.Visibility = Visibility.Visible;
-                    UrlText.Text = SearchEngineService.GetDisplayHost(failedUrl);
-                    var canGoBack = core.CanGoBack ||
-                                    (!string.IsNullOrEmpty(core.Source) &&
-                                     !core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase) &&
-                                     !string.Equals(core.Source, failedUrl, StringComparison.OrdinalIgnoreCase));
-                    BackBtn.IsEnabled = canGoBack;
-                    PeekErrorView.ShowError(NavigationErrorFormatter.Format(e.WebErrorStatus, failedUrl), canGoBack);
+                    case DownloadNavigationFailureDecision.AbortedForDownload:
+                        RecoverPeekFromDownloadAbort(core);
+                        break;
+
+                    case DownloadNavigationFailureDecision.Defer:
+                        var deferToken = _downloadNavigation.BeginPendingFailure(completedNavGen);
+                        _ = CompleteDeferredPeekFailureAsync(core, completedNavGen, e.WebErrorStatus, failedUrl, deferToken);
+                        break;
+
+                    case DownloadNavigationFailureDecision.ShowImmediately:
+                        ShowPeekError(core, completedNavGen, e.WebErrorStatus, failedUrl);
+                        break;
                 }
             };
             core.SourceChanged += (_, _) =>
@@ -324,4 +341,65 @@ public partial class LinkPeekWindow : Window
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
+
+    private async Task CompleteDeferredPeekFailureAsync(
+        CoreWebView2 core,
+        long navGen,
+        CoreWebView2WebErrorStatus status,
+        string failedUrl,
+        CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(DownloadNavigationTracker.DefaultGracePeriod, token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (_closed || !_downloadNavigation.TryConsumePendingFailure(navGen))
+            return;
+
+        ShowPeekError(core, navGen, status, failedUrl);
+    }
+
+    private void ShowPeekError(
+        CoreWebView2 core,
+        long navGen,
+        CoreWebView2WebErrorStatus status,
+        string failedUrl)
+    {
+        _downloadNavigation.MarkErrorShown(navGen, status);
+        _currentUrl = failedUrl;
+        _hasActiveError = true;
+        PeekWebView.Visibility = Visibility.Collapsed;
+        PeekErrorView.Visibility = Visibility.Visible;
+        UrlText.Text = SearchEngineService.GetDisplayHost(failedUrl);
+        var canGoBack = core.CanGoBack ||
+                        (!string.IsNullOrEmpty(core.Source) &&
+                         !core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase) &&
+                         !string.Equals(core.Source, failedUrl, StringComparison.OrdinalIgnoreCase));
+        BackBtn.IsEnabled = canGoBack;
+        PeekErrorView.ShowError(NavigationErrorFormatter.Format(status, failedUrl), canGoBack);
+    }
+
+    private void RecoverPeekFromDownloadAbort(CoreWebView2 core)
+    {
+        _hasActiveError = false;
+        PeekErrorView.Visibility = Visibility.Collapsed;
+        PeekWebView.Visibility = Visibility.Visible;
+
+        if (string.IsNullOrEmpty(core.Source) || core.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+        {
+            Close();
+            return;
+        }
+
+        _currentUrl = core.Source;
+        var host = SearchEngineService.GetDisplayHost(core.Source);
+        UrlText.Text = string.IsNullOrWhiteSpace(core.DocumentTitle) ? host : $"{host} — {core.DocumentTitle}";
+        BackBtn.IsEnabled = core.CanGoBack;
+        ForwardBtn.IsEnabled = core.CanGoForward;
+    }
 }

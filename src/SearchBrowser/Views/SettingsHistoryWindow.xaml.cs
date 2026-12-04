@@ -629,7 +629,7 @@ public partial class SettingsHistoryWindow : Window
     {
         try
         {
-            var exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "SearchBrowser.exe");
+            var exePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Xer.exe");
             var icoPath = Path.Combine(AppContext.BaseDirectory, "..", "src", "SearchBrowser", "Assets", "app.ico");
             if (!File.Exists(icoPath))
                 icoPath = null;

@@ -14,7 +14,7 @@ public partial class PermissionPromptDialog : Window
     {
         InitializeComponent();
         var displayHost = string.IsNullOrWhiteSpace(host) ? "This page" : host;
-        PromptText.Text = $"{displayHost} wants to access {PermissionService.GetFriendlyName(kind)}.";
+        PromptText.Text = $"{displayHost} wants to access {WebView2PermissionService.GetFriendlyName(kind)}.";
         Loaded += (_, _) => AnimationHelper.AnimateEntrance(DialogCardBorder, fromY: 8, fromScale: 0.955, ms: 155);
     }
 

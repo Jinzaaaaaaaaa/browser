@@ -443,71 +443,10 @@ public static partial class BrowserImportService
     }
 
     internal static void ValidateBackupSpaces(SearchBackupBundle bundle)
-    {
-        if (bundle.Settings == null || bundle.Spaces == null || bundle.Spaces.Count > 256 || bundle.Spaces.Any(s => s == null))
-            throw new InvalidDataException("Invalid backup settings or Spaces.");
-
-        var ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var tabIds = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var space in bundle.Spaces)
-        {
-            StorageService.NormalizeSpaceIdentity(space, ids, folders);
-
-            if (space.Tabs == null || space.Folders == null || space.Tabs.Count > 10000 ||
-                space.Tabs.Any(t => t == null || string.IsNullOrWhiteSpace(t.Id)) ||
-                space.Folders.Any(f => f == null || string.IsNullOrWhiteSpace(f.Id)))
-                throw new InvalidDataException("Invalid backup tabs or folders.");
-
-            if (space.Tabs.Any(t => !tabIds.Add(t.Id)) ||
-                space.Folders.Select(f => f.Id).Distinct(StringComparer.Ordinal).Count() != space.Folders.Count)
-                throw new InvalidDataException("Backup tabs must have unique IDs across Spaces, and folders within each Space.");
-
-            foreach (var tab in space.Tabs)
-            {
-                if (!WebViewPrivacyPolicyService.IsSafeTopLevelNavigationUrl(tab.Url))
-                    tab.Url = "search://newtab";
-            }
-
-            space.SplitTabIds ??= [];
-            space.RefreshViews();
-        }
-
-        if (string.IsNullOrWhiteSpace(bundle.ActiveSpaceId) || !ids.Contains(bundle.ActiveSpaceId))
-            bundle.ActiveSpaceId = bundle.Spaces.FirstOrDefault()?.Id;
-    }
+        => PortableBackupCodec.ValidateBackupSpaces(bundle);
 
     internal static void ValidateBackupBookmarks(SearchBackupBundle bundle)
-    {
-        if (bundle.Bookmarks == null)
-            return;
-        if (bundle.Bookmarks.Count > 100_000)
-            throw new InvalidDataException("Backup contains too many bookmarks.");
-
-        var ids = new HashSet<string>(StringComparer.Ordinal);
-        for (var index = bundle.Bookmarks.Count - 1; index >= 0; index--)
-        {
-            var bookmark = bundle.Bookmarks[index];
-            if (bookmark == null || !WebViewPrivacyPolicyService.IsSafeTopLevelNavigationUrl(bookmark.Url))
-            {
-                bundle.Bookmarks.RemoveAt(index);
-                continue;
-            }
-
-            if (string.IsNullOrWhiteSpace(bookmark.Id) || bookmark.Id.Length > 128 || !ids.Add(bookmark.Id))
-            {
-                do
-                {
-                    bookmark.Id = Guid.NewGuid().ToString("N")[..12];
-                }
-                while (!ids.Add(bookmark.Id));
-            }
-
-            bookmark.Title ??= string.Empty;
-            if (string.IsNullOrWhiteSpace(bookmark.Folder))
-                bookmark.Folder = "Bookmarks Bar";
-        }
-    }
+        => PortableBackupCodec.ValidateBackupBookmarks(bundle);
 
     private static ImportedFolder GetOrCreateFolder(ImportedBookmarkResult result, string name)
     {

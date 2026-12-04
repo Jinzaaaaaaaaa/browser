@@ -28,8 +28,12 @@ public sealed class ProcessMemoryRow
     public string Name { get; init; } = string.Empty;
     public string Kind { get; init; } = string.Empty;
     public int Pid { get; init; }
+    public long PrivateBytes { get; init; }
+    public long PrivateWorkingSetBytes { get; init; }
     public long WorkingSetBytes { get; init; }
-    public string RamLabel => $"{WorkingSetBytes / (1024.0 * 1024.0):0.0} MB";
+    public int HandleCount { get; init; }
+    public int ThreadCount { get; init; }
+    public string RamLabel => $"{PrivateWorkingSetBytes / (1024.0 * 1024.0):0.0} MB";
 }
 
 public partial class TaskManagerWindow : Window
@@ -91,13 +95,20 @@ public partial class TaskManagerWindow : Window
             {
                 using var selfProc = Process.GetCurrentProcess();
                 seenPids.Add(selfProc.Id);
-                processRows.Add(new ProcessMemoryRow
+                if (ProcessMetricsHelper.SampleProcess(selfProc.Id) is { } selfMetrics)
                 {
-                    Name = "SearchBrowser.exe (UI Shell)",
-                    Kind = "Host App",
-                    Pid = selfProc.Id,
-                    WorkingSetBytes = selfProc.WorkingSet64
-                });
+                    processRows.Add(new ProcessMemoryRow
+                    {
+                        Name = "Xer.exe (UI Shell)",
+                        Kind = "Host App",
+                        Pid = selfProc.Id,
+                        PrivateBytes = selfMetrics.PrivateBytes,
+                        PrivateWorkingSetBytes = selfMetrics.PrivateWorkingSetBytes,
+                        WorkingSetBytes = selfMetrics.WorkingSetBytes,
+                        HandleCount = selfMetrics.HandleCount,
+                        ThreadCount = selfMetrics.ThreadCount
+                    });
+                }
             }
             catch { }
 
@@ -117,15 +128,19 @@ public partial class TaskManagerWindow : Window
                         if (!seenPids.Add(pid))
                             continue;
 
-                        long ws = GetProcessWorkingSet(pid);
-                        if (ws > 0)
+                        if (ProcessMetricsHelper.SampleProcess(pid) is { } procMetrics &&
+                            procMetrics.WorkingSetBytes > 0)
                         {
                             processRows.Add(new ProcessMemoryRow
                             {
                                 Name = $"WebView2 {ext.ProcessInfo.Kind}",
                                 Kind = ext.ProcessInfo.Kind.ToString(),
                                 Pid = pid,
-                                WorkingSetBytes = ws
+                                PrivateBytes = procMetrics.PrivateBytes,
+                                PrivateWorkingSetBytes = procMetrics.PrivateWorkingSetBytes,
+                                WorkingSetBytes = procMetrics.WorkingSetBytes,
+                                HandleCount = procMetrics.HandleCount,
+                                ThreadCount = procMetrics.ThreadCount
                             });
                         }
                     }
@@ -133,7 +148,7 @@ public partial class TaskManagerWindow : Window
                 catch { }
             }
 
-            var pidWorkingSets = processRows.ToDictionary(p => p.Pid, p => p.WorkingSetBytes);
+            var pidPrivateWorkingSets = processRows.ToDictionary(p => p.Pid, p => p.PrivateWorkingSetBytes);
             var panes = _getPanes();
             var pidTabCounts = new Dictionary<int, int>();
             foreach (var tab in _activeSpace.Tabs)
@@ -168,15 +183,15 @@ public partial class TaskManagerWindow : Window
                 string? ramTooltip = null;
                 if (pane?.FrameId is uint fid &&
                     frameToPid.TryGetValue(fid, out int rPid) &&
-                    pidWorkingSets.TryGetValue(rPid, out long bytes))
+                    pidPrivateWorkingSets.TryGetValue(rPid, out long bytes))
                 {
                     int shareCount = pidTabCounts.GetValueOrDefault(rPid, 1);
                     ramLabel = shareCount > 1
                         ? $"{bytes / (1024.0 * 1024.0):0.0} MB *"
                         : $"{bytes / (1024.0 * 1024.0):0.0} MB";
                     ramTooltip = shareCount > 1
-                        ? $"Renderer PID {rPid} is shared across {shareCount} tabs in this Space (full process working set shown)."
-                        : $"Renderer PID {rPid} working set.";
+                        ? $"Renderer PID {rPid} is shared across {shareCount} tabs in this Space (private working set shown)."
+                        : $"Renderer PID {rPid} private working set.";
                 }
                 else if (tab.IsNewTabPage || pane?.IsWebViewInitialized != true)
                 {
@@ -193,32 +208,21 @@ public partial class TaskManagerWindow : Window
                     RamLabel = ramLabel,
                     RamTooltip = ramTooltip,
                     SleepButtonLabel = sleeping ? "Wake" : "Sleep",
-                    CanToggleSleep = !tab.IsNewTabPage && !visible && pane?.IsWebViewInitialized == true
+                    CanToggleSleep = !tab.IsNewTabPage && !visible && (pane?.IsWebViewInitialized == true || sleeping)
                 });
             }
 
-            long totalBytes = processRows.Sum(p => p.WorkingSetBytes);
-            SummaryText.Text = $"Total RAM: {totalBytes / (1024.0 * 1024.0):0.0} MB  ·  {tabRows.Count} tab(s) ({sleepingCount} sleeping)  ·  {processRows.Count} process(es)";
+            long totalPrivWsBytes = processRows.Sum(p => p.PrivateWorkingSetBytes);
+            long totalPrivBytes = processRows.Sum(p => p.PrivateBytes);
+            int totalHandles = processRows.Sum(p => p.HandleCount);
+            SummaryText.Text = $"Private WS: {totalPrivWsBytes / (1024.0 * 1024.0):0.0} MB  ·  Commit: {totalPrivBytes / (1024.0 * 1024.0):0.0} MB  ·  {tabRows.Count} tab(s) ({sleepingCount} sleeping)  ·  {processRows.Count} proc(s) · {totalHandles} handles";
 
             TabsListBox.ItemsSource = tabRows;
-            ProcessesListBox.ItemsSource = processRows.OrderByDescending(p => p.WorkingSetBytes).ToList();
+            ProcessesListBox.ItemsSource = processRows.OrderByDescending(p => p.PrivateWorkingSetBytes).ToList();
         }
         finally
         {
             _refreshing = false;
-        }
-    }
-
-    private static long GetProcessWorkingSet(int pid)
-    {
-        try
-        {
-            using var proc = Process.GetProcessById(pid);
-            return proc.WorkingSet64;
-        }
-        catch
-        {
-            return 0;
         }
     }
 
