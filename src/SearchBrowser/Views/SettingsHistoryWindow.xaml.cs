@@ -677,12 +677,10 @@ public partial class SettingsHistoryWindow : Window
         {
             UpdateStatusText.Text = rel.Summary;
             if (rel.Success && rel.UpdateAvailable &&
-                (AppUpdateService.FindInstalledSetupPath() != null || !string.IsNullOrWhiteSpace(rel.ReleasePageUrl)))
+                (AppUpdateService.FindInstalledSetupPath() != null || AppUpdateService.CanDownloadSetup(rel)))
             {
                 _latestReleaseResult = rel;
-                InstallUpdateBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
-                    ? $"Install {rel.LatestVersion}"
-                    : "Open Release";
+                InstallUpdateBtn.Content = "Update";
                 InstallUpdateBtn.Visibility = Visibility.Visible;
             }
 
@@ -696,10 +694,14 @@ public partial class SettingsHistoryWindow : Window
         CheckUpdatesBtn.IsEnabled = true;
     }
 
-    private void InstallUpdate_Click(object sender, RoutedEventArgs e)
+    private async void InstallUpdate_Click(object sender, RoutedEventArgs e)
     {
         if (_latestReleaseResult != null)
-            AppUpdateService.LaunchReleaseUpdate(this, _app, _latestReleaseResult);
+            await AppUpdateService.LaunchReleaseUpdateAsync(this, _app, _latestReleaseResult, status =>
+            {
+                InstallUpdateBtn.Content = status;
+                InstallUpdateBtn.IsEnabled = status == "Update";
+            });
     }
 
     private void RebuildApp_Click(object sender, RoutedEventArgs e)

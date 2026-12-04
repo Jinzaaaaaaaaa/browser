@@ -22,6 +22,7 @@ public partial class HistoryWindow : Window
     {
         _app = app;
         InitializeComponent();
+        DesktopSurfaceHost.Configure(this, "History");
         Owner = owner;
         _app.HistoryChanged += HistoryChanged;
         Loaded += (_, _) => { Win32WindowHelper.ApplyWindowChromeEffects(this, app.IsDarkTheme); SearchBox.Focus(); QueueSearch(false); };
@@ -143,7 +144,7 @@ public partial class HistoryWindow : Window
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void Window_PreviewKeyDown(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) { Close(); e.Handled = true; }
+        if (e.Key == Key.Escape && !DesktopDownloadActions.IsFileDragActive) { Close(); e.Handled = true; }
         else if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control) { SearchBox.Focus(); SearchBox.SelectAll(); e.Handled = true; }
     }
 }

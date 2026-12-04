@@ -111,8 +111,8 @@ public partial class MainWindow : Window
         pane.TogglePiPRequested += (_, _) => Dispatcher.BeginInvoke(() => _ = TriggerPiPAsync());
         pane.ToggleZapperRequested += (_, _) => Dispatcher.BeginInvoke(() => _ = ToggleZapperAsync());
         pane.PasswordSavePromptRequested += (_, data) => Dispatcher.BeginInvoke(() => PromptSavePassword(data.Host, data.Username, data.Password));
-        pane.UpdateRequested += (_, rel) => Dispatcher.BeginInvoke(() =>
-            AppUpdateService.LaunchReleaseUpdate(this, _app, rel, url => OpenNewTab(url, switchToTab: true)));
+        pane.UpdateRequested += (_, rel) => Dispatcher.BeginInvoke(new Action(async () =>
+            await AppUpdateService.LaunchReleaseUpdateAsync(this, _app, rel, pane.SetUpdateActionStatus)));
         pane.ZoomChanged += (_, factor) => Dispatcher.BeginInvoke(() => OnPaneZoomChanged(tab, factor));
         pane.AdBlocked += (_, _) => Dispatcher.BeginInvoke(() =>
         {

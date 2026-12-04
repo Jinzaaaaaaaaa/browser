@@ -1076,6 +1076,9 @@ public partial class SettingsPage : ContentPage
     private void Updates_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) =>
         MainThread.BeginInvokeOnMainThread(RefreshUpdateUi);
 
+    public Task StartUpdateAsync() => _state.Updates.CheckAndUpdateAsync(size =>
+        ModalHost.ShowConfirmAsync("Mobile data", $"The update needs to download an APK ({size / 1048576d:F1} MB) to verify its Android version code. Continue using mobile data?", "Continue", "Cancel"));
+
     private void BuildUpdatesSection()
     {
         DetailHost.Add(XerUi.CreateSectionHeader("App Updates"));
@@ -1090,8 +1093,7 @@ public partial class SettingsPage : ContentPage
         _updateActivity = new ActivityIndicator();
         _updateActivity.SetDynamicResource(ActivityIndicator.ColorProperty, "TextPrimaryColor");
         _checkUpdatesBtn = XerUi.CreateButton("Check for updates", XerButtonVariant.Secondary);
-        _checkUpdatesBtn.Clicked += async (_, _) => await _state.Updates.CheckAndUpdateAsync(size =>
-            ModalHost.ShowConfirmAsync("Mobile data", $"The update check needs to download an APK ({size / 1048576d:F1} MB) to verify its Android version code. Continue using mobile data?", "Continue", "Cancel"));
+        _checkUpdatesBtn.Clicked += async (_, _) => await StartUpdateAsync();
         _cancelUpdateBtn = XerUi.CreateButton("Cancel", XerButtonVariant.Secondary);
         _cancelUpdateBtn.Clicked += (_, _) => _state.Updates.Cancel();
         _allowInstallBtn = XerUi.CreateButton("Allow installation", XerButtonVariant.Secondary);

@@ -7,7 +7,7 @@ namespace SearchBrowser.Services;
 /// </summary>
 public static class AppVersionInfo
 {
-    public const string CurrentVersion = "1.4.9";
+    public const string CurrentVersion = "1.4.10";
 }
 
 /// <summary>

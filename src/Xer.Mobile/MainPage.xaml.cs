@@ -278,14 +278,14 @@ public partial class MainPage : ContentPage
 
         var versionLabel = string.IsNullOrWhiteSpace(rel.LatestVersion) ? "new release" : rel.LatestVersion;
         UpdatePillText.Text = $"Xer {versionLabel} available (v{AppVersionInfo.CurrentVersion})";
-        UpdatePillActionBtn.Text = !string.IsNullOrWhiteSpace(rel.AndroidApkDownloadUrl)
-            ? "Download APK"
-            : "Open Release";
+        UpdatePillActionBtn.Text = "Update";
     }
 
     private async void UpdatePillAction_Click(object? sender, EventArgs e)
     {
-        await Navigation.PushAsync(new SettingsPage(_state, "Updates"));
+        var updates = new SettingsPage(_state, "Updates");
+        await Navigation.PushAsync(updates);
+        await updates.StartUpdateAsync();
     }
 
     private void UpdatePillDismiss_Click(object? sender, EventArgs e)
@@ -707,7 +707,8 @@ public partial class MainPage : ContentPage
                 () => CloseAnd(() => ShieldButton_Clicked(this, EventArgs.Empty))));
         }
 
-        MenuGroupLibrary.Add(XerUi.CreateMenuRow(XerIconKind.Tabs, "Tabs & Spaces", () => CloseAnd(async () =>
+        MenuGroupLibrary.Add(XerUi.CreateMenuRow(XerIconKind.Layers, "Spaces", () => CloseAnd(async () => await ShowSpacesAsync())));
+        MenuGroupLibrary.Add(XerUi.CreateMenuRow(XerIconKind.Tabs, "Tabs", () => CloseAnd(async () =>
             await OpenTabsAsync())));
         MenuGroupLibrary.Add(XerUi.CreateMenuRow(XerIconKind.Book, "Library", () => CloseAnd(async () =>
             await Navigation.PushAsync(new LibraryPage(_state)))));
@@ -724,6 +725,28 @@ public partial class MainPage : ContentPage
             await Navigation.PushAsync(new SettingsPage(_state, "Import")))));
         MenuGroupSettings.Add(XerUi.CreateMenuRow(XerIconKind.Settings, "Settings", () => CloseAnd(async () =>
             await Navigation.PushAsync(new SettingsPage(_state)))));
+    }
+
+    private async Task ShowSpacesAsync()
+    {
+        var spaces = _state.Session.Spaces.ToArray();
+        var choices = spaces.Select((space, i) => $"{i + 1}. {space.Name}").Concat(new[] { "New Space", "Rename current Space", "Delete current Space" }).ToArray();
+        var choice = await ModalHost.ShowSelectionAsync("Spaces", choices, "");
+        int index = Array.IndexOf(choices, choice);
+        if (index >= 0 && index < spaces.Length) _state.SwitchSpace(spaces[index].Id);
+        else if (choice == "New Space")
+        {
+            var name = await ModalHost.ShowPromptAsync("New Space", "Space name", confirmText: "Create", cancelText: "Cancel");
+            if (!string.IsNullOrWhiteSpace(name)) _state.CreateSpace(name);
+        }
+        else if (choice == "Rename current Space")
+        {
+            var name = await ModalHost.ShowPromptAsync("Rename Space", "Space name", confirmText: "Save", cancelText: "Cancel");
+            if (!string.IsNullOrWhiteSpace(name)) _state.RenameCurrentSpace(name);
+        }
+        else if (choice == "Delete current Space" && _state.Session.Spaces.Count > 1 &&
+            await ModalHost.ShowConfirmAsync("Delete Space", $"Delete {_state.CurrentSpace.Name} and its normal tabs?", "Delete", "Cancel", isDestructive: true))
+            _state.DeleteCurrentSpace();
     }
 
     private async void ShowToast(string message)

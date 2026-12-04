@@ -1385,7 +1385,7 @@
 
                         <!-- Shared download records and row control; Popup uses a separate HWND above WebView2. -->
                         <Popup x:Name="DownloadsPopup" PlacementTarget="{Binding ElementName=DownloadsBtn}"
-                               Placement="Bottom" HorizontalOffset="-320" VerticalOffset="6" StaysOpen="False"
+                               Placement="Custom" StaysOpen="False"
                                AllowsTransparency="True" Closed="DownloadsPopup_Closed">
                             <Border x:Name="DownloadsPopupCard" Background="{DynamicResource BgCardBrush}"
                                     BorderBrush="{DynamicResource BorderHairlineBrush}" BorderThickness="1"
@@ -1407,7 +1407,7 @@
                                         <ScrollViewer x:Name="DownloadsPopupScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="320">
                                             <ItemsControl x:Name="DownloadsPopupList">
                                                 <ItemsControl.ItemTemplate><DataTemplate>
-                                                    <controls:DownloadRow Compact="True" DragStarted="DownloadRow_DragStarted" DragFinished="DownloadRow_DragFinished"/>
+                                                    <controls:DownloadRow Compact="True" DragPreparing="DownloadRow_DragPreparing" DragStarted="DownloadRow_DragStarted" DragFinished="DownloadRow_DragFinished"/>
                                                 </DataTemplate></ItemsControl.ItemTemplate>
                                             </ItemsControl>
                                         </ScrollViewer>

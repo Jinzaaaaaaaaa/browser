@@ -9,6 +9,30 @@ namespace SearchBrowser.Services;
 /// <summary>Desktop actions use authoritative records and never delete downloaded files.</summary>
 public static class DesktopDownloadActions
 {
+    public static bool IsFileDragActive { get; private set; }
+
+    public static DataObject? CreateFileDrop(DownloadItem item)
+    {
+        if (!TryGetCompletedPath(item, out var path)) return null;
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, new[] { path }, autoConvert: false);
+        return data;
+    }
+
+    public static void DragFile(UIElement stableSource, DataObject data, Action started)
+    {
+        bool notified = false;
+        QueryContinueDragEventHandler onContinue = (_, _) => { if (!notified) { notified = true; started(); } };
+        IsFileDragActive = true;
+        stableSource.AddHandler(DragDrop.QueryContinueDragEvent, onContinue, true);
+        try { DragDrop.DoDragDrop(stableSource, data, DragDropEffects.Copy); }
+        finally
+        {
+            stableSource.RemoveHandler(DragDrop.QueryContinueDragEvent, onContinue);
+            System.Windows.Input.Mouse.Capture(null);
+            IsFileDragActive = false;
+        }
+    }
     public static bool IsFinishedRecord(DownloadItem item) => item.State is DownloadState.Completed or DownloadState.Cancelled;
     public static bool CanRemove(DownloadItem item) => item.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Interrupted;
 

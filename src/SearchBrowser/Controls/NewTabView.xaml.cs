@@ -145,9 +145,7 @@ public partial class NewTabView : UserControl, IDisposable
         _availableUpdate = release;
         var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new release" : release.LatestVersion;
         UpdatePillText.Text = $"Xer {versionLabel} is available (current v{AppUpdateService.CurrentVersion})";
-        UpdatePillActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
-            ? $"Install {versionLabel}"
-            : "Open Release";
+        UpdatePillActionBtn.Content = "Update";
 
         if (UpdatePillBorder.Visibility != Visibility.Visible)
         {
@@ -161,6 +159,12 @@ public partial class NewTabView : UserControl, IDisposable
     {
         if (_availableUpdate != null)
             UpdateActionRequested?.Invoke(this, _availableUpdate);
+    }
+
+    public void SetUpdateActionStatus(string status)
+    {
+        UpdatePillActionBtn.Content = status;
+        UpdatePillActionBtn.IsEnabled = status == "Update";
     }
 
     private void UpdatePillDismiss_Click(object sender, RoutedEventArgs e)

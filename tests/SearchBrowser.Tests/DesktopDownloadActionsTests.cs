@@ -8,6 +8,26 @@ namespace SearchBrowser.Tests;
 public sealed class DesktopDownloadActionsTests
 {
     [Fact]
+    public void NativePayloadIncludesOnlyTheFinalFileAndNeverFilenameOrUrlText()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"Xer drag Ω {Guid.NewGuid():N}.md");
+        File.WriteAllText(path, "Native drop fixture");
+        try
+        {
+            var item = new DownloadItem { FullPath = path, FileName = "misleading.zip", Url = "https://example.test/file", State = DownloadState.Completed };
+            var data = DesktopDownloadActions.CreateFileDrop(item);
+            Assert.NotNull(data);
+            Assert.Equal(new[] { System.Windows.DataFormats.FileDrop }, data.GetFormats(autoConvert: false));
+            Assert.Equal(new[] { Path.GetFullPath(path) }, Assert.IsType<string[]>(data.GetData(System.Windows.DataFormats.FileDrop, false)));
+            item.State = DownloadState.InProgress;
+            Assert.Null(DesktopDownloadActions.CreateFileDrop(item));
+            item.State = DownloadState.Completed;
+            File.Delete(path);
+            Assert.Null(DesktopDownloadActions.CreateFileDrop(item));
+        }
+        finally { if (File.Exists(path)) File.Delete(path); }
+    }
+    [Fact]
     public void DragEligibilityRequiresActualCompletedReadableFile()
     {
         string path = Path.Combine(Path.GetTempPath(), $"Xer test Ω {Guid.NewGuid():N}.txt");

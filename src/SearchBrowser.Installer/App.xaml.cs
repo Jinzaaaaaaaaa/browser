@@ -6,7 +6,9 @@ public sealed record InstallerLaunchOptions(
     bool AutoUpdate,
     bool Uninstall,
     string? RepoOverride,
-    string? PackageUrlOverride);
+    string? PackageUrlOverride,
+    string? UpdateDirectory = null,
+    string? DataDirectory = null);
 
 public partial class App : Application
 {
@@ -29,6 +31,8 @@ public partial class App : Application
         bool uninstall = false;
         string? repo = null;
         string? packageUrl = null;
+        string? updateDirectory = null;
+        string? dataDirectory = null;
 
         for (int i = 0; i < args.Length; i++)
         {
@@ -49,8 +53,14 @@ public partial class App : Application
             {
                 packageUrl = args[++i].Trim();
             }
+            else if (arg == "--update-directory" && i + 1 < args.Length) updateDirectory = args[++i];
+            else if (arg == "--data-directory" && i + 1 < args.Length) dataDirectory = args[++i];
         }
 
-        return new InstallerLaunchOptions(autoUpdate, uninstall, repo, packageUrl);
+        if (updateDirectory != null && (!autoUpdate || uninstall || !System.IO.Path.IsPathFullyQualified(updateDirectory) ||
+            !System.IO.File.Exists(System.IO.Path.Combine(updateDirectory, "Xer.exe")) || dataDirectory == null ||
+            !System.IO.Path.IsPathFullyQualified(dataDirectory) || !System.IO.Directory.Exists(dataDirectory)))
+            throw new ArgumentException("In-place updates require an existing Xer application and data directory.");
+        return new InstallerLaunchOptions(autoUpdate, uninstall, repo, packageUrl, updateDirectory, dataDirectory);
     }
 }

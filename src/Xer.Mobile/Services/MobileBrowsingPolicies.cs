@@ -9,7 +9,7 @@ public static class MobileTabQuery
     {
         query = query?.Trim() ?? "";
         return tabs.Where(t => isPrivate(t.Id) == privateMode &&
-            (privateMode || allSpaces || t.SpaceId == spaceId) &&
+            (allSpaces || t.SpaceId == spaceId) &&
             (query.Length == 0 || t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
              t.Url.Contains(query, StringComparison.OrdinalIgnoreCase)));
     }

@@ -6,7 +6,7 @@
  x:Class="Xer.Mobile.TabsSpacesPage" SafeAreaEdges="Container"
  NavigationPage.HasNavigationBar="False" BackgroundColor="{DynamicResource BgCanvasColor}">
  <Grid RowDefinitions="Auto,Auto,*,Auto">
-  <Grid Padding="12,4" ColumnDefinitions="48,*,48" ColumnSpacing="4" SemanticProperties.Description="Tabs and Spaces" SemanticProperties.HeadingLevel="Level1">
+  <Grid Padding="12,4" ColumnDefinitions="48,*,48" ColumnSpacing="4" SemanticProperties.Description="Tabs" SemanticProperties.HeadingLevel="Level1">
    <controls:XerIconButton IconKind="ArrowLeft" Clicked="Back_Clicked" SemanticProperties.Description="Back to browser" />
    <Border Grid.Column="1" HorizontalOptions="Center" StrokeThickness="0" StrokeShape="RoundRectangle 24" BackgroundColor="{DynamicResource BgCardColor}" Padding="3">
     <Grid ColumnDefinitions="*,*" ColumnSpacing="2">
@@ -20,20 +20,15 @@
     <SearchBar x:Name="TabSearch" Placeholder="Search your tabs" TextChanged="Search_TextChanged" MinimumHeightRequest="48"
      BackgroundColor="Transparent" TextColor="{DynamicResource TextPrimaryColor}" PlaceholderColor="{DynamicResource TextMutedColor}" />
    </Border>
-   <Grid x:Name="SpaceControls" ColumnDefinitions="*,Auto" ColumnSpacing="8">
-    <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never"><HorizontalStackLayout x:Name="SpacesHost" Spacing="8" /></ScrollView>
-    <controls:XerIconButton Grid.Column="1" IconKind="Plus" SemanticProperties.Description="Create space" Clicked="NewSpace_Clicked" />
-   </Grid>
-   <Label x:Name="ResultCount" IsVisible="False" FontSize="12" TextColor="{DynamicResource TextSecondaryColor}" />
   </VerticalStackLayout>
   <CollectionView x:Name="TabsList" Grid.Row="2" Margin="12,0,12,8" SelectionMode="None">
    <CollectionView.ItemsLayout><GridItemsLayout Orientation="Vertical" Span="2" HorizontalItemSpacing="10" VerticalItemSpacing="12" /></CollectionView.ItemsLayout>
-   <CollectionView.EmptyView><Label x:Name="EmptyText" Text="No tabs in this space" Padding="24" HorizontalTextAlignment="Center" TextColor="{DynamicResource TextSecondaryColor}" /></CollectionView.EmptyView>
+   <CollectionView.EmptyView><Label x:Name="EmptyText" Text="No open tabs" Padding="24" HorizontalTextAlignment="Center" TextColor="{DynamicResource TextSecondaryColor}" /></CollectionView.EmptyView>
    <CollectionView.ItemTemplate>
     <DataTemplate x:DataType="local:MobileTabCard">
-     <controls:XerActionBorder LongPressed="TabCard_LongPressed" SemanticProperties.Description="{Binding Tab.Title}" SemanticProperties.Hint="Long press for tab actions. Use list view for a visible actions button." StrokeThickness="1" Stroke="{DynamicResource BorderHairlineColor}" BackgroundColor="{DynamicResource BgCardColor}" StrokeShape="RoundRectangle 16" Padding="0">
+     <controls:XerActionBorder LongPressed="TabCard_LongPressed" SemanticProperties.Description="{Binding Tab.Title}" SemanticProperties.Hint="Long press for tab actions." StrokeThickness="1" Stroke="{DynamicResource BorderHairlineColor}" BackgroundColor="{DynamicResource BgCardColor}" StrokeShape="RoundRectangle 16" Padding="0">
       <Border.Triggers><DataTrigger TargetType="Border" Binding="{Binding Tab.IsActive}" Value="True"><Setter Property="Stroke" Value="{DynamicResource TextPrimaryColor}" /><Setter Property="StrokeThickness" Value="1.5" /></DataTrigger></Border.Triggers>
-      <Grid RowDefinitions="Auto,Auto,Auto">
+      <Grid RowDefinitions="Auto,Auto">
        <Grid Padding="8,2,0,2" ColumnDefinitions="24,*,48" ColumnSpacing="4" MinimumHeightRequest="48">
         <Grid.GestureRecognizers><TapGestureRecognizer Tapped="TabCard_Tapped" CommandParameter="{Binding Tab}" /></Grid.GestureRecognizers>
         <controls:XerIcon Kind="Globe" IconSize="18" TintColor="{DynamicResource TextMutedColor}" />
@@ -41,7 +36,7 @@
         <Label Grid.Column="1" Text="{Binding Tab.Title}" FontSize="14" MaxLines="1" SemanticProperties.Description="{Binding Tab.Title}" LineBreakMode="TailTruncation" VerticalOptions="Center" TextColor="{DynamicResource TextPrimaryColor}" />
         <controls:XerIconButton Grid.Column="2" IconKind="Close" SemanticProperties.Description="Close this tab" CommandParameter="{Binding Tab}" Clicked="CloseTab_Clicked" />
        </Grid>
-       <Grid Grid.Row="1" IsVisible="{Binding ShowPreview}" HeightRequest="{Binding PreviewHeight}" BackgroundColor="{DynamicResource BgElevatedColor}">
+       <Grid Grid.Row="1" HeightRequest="{Binding PreviewHeight}" BackgroundColor="{DynamicResource BgElevatedColor}">
         <Grid.GestureRecognizers><TapGestureRecognizer Tapped="TabCard_Tapped" CommandParameter="{Binding Tab}" /></Grid.GestureRecognizers>
         <VerticalStackLayout HorizontalOptions="Center" VerticalOptions="Center" Padding="12" Spacing="8">
          <controls:XerIcon Kind="{Binding PlaceholderIcon}" IconSize="28" TintColor="{DynamicResource TextMutedColor}" />
@@ -49,21 +44,13 @@
         </VerticalStackLayout>
         <Image Source="{Binding Preview}" Aspect="AspectFill" InputTransparent="True" />
        </Grid>
-       <Grid Grid.Row="2" IsVisible="{Binding ShowDetails}" ColumnDefinitions="*,48" Padding="8,0,0,0" MinimumHeightRequest="48">
-        <Label Text="{Binding Tab.Url}" FontSize="12" LineBreakMode="TailTruncation" VerticalOptions="Center" TextColor="{DynamicResource TextMutedColor}">
-         <Label.GestureRecognizers><TapGestureRecognizer Tapped="TabCard_Tapped" CommandParameter="{Binding Tab}" /></Label.GestureRecognizers>
-        </Label>
-        <controls:XerIconButton Grid.Column="1" IconKind="MoreVertical" CommandParameter="{Binding Tab}" Clicked="TabActions_Clicked" SemanticProperties.Description="Tab actions" />
-       </Grid>
       </Grid>
      </controls:XerActionBorder>
     </DataTemplate>
    </CollectionView.ItemTemplate>
   </CollectionView>
-  <Grid Grid.Row="3" Padding="16,8,16,12" ColumnDefinitions="*,*,*" ColumnSpacing="8" BackgroundColor="{DynamicResource BgSidebarColor}">
-   <controls:XerIconButton x:Name="LayoutButton" IconKind="FileText" Clicked="Layout_Clicked" SemanticProperties.Description="Show list view" />
-   <Button Grid.Column="1" Text="+" FontSize="24" CornerRadius="24" Padding="0" WidthRequest="64" MinimumHeightRequest="48" Clicked="NewTab_Clicked" SemanticProperties.Description="New tab in selected mode" BackgroundColor="{DynamicResource BgElevatedColor}" TextColor="{DynamicResource TextPrimaryColor}" />
-   <controls:XerIconButton Grid.Column="2" IconKind="MoreVertical" Clicked="Overflow_Clicked" SemanticProperties.Description="Tabs and space actions" />
+  <Grid Grid.Row="3" Padding="12,8,12,12">
+   <Button Text="+" HorizontalOptions="Center" FontSize="24" CornerRadius="24" Padding="0" WidthRequest="56" MinimumHeightRequest="48" Clicked="NewTab_Clicked" SemanticProperties.Description="New tab" BackgroundColor="{DynamicResource BgElevatedColor}" TextColor="{DynamicResource TextPrimaryColor}" />
   </Grid>
   <controls:XerModalHost x:Name="ModalHost" Grid.RowSpan="4" />
  </Grid>

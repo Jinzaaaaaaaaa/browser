@@ -21,6 +21,7 @@ namespace SearchBrowser.Controls;
 /// </summary>
 public sealed class BrowserPaneHost : Grid, IDisposable
 {
+    public void SetUpdateActionStatus(string status) => _newTabView.SetUpdateActionStatus(status);
     private readonly App _app;
     private Space _space;
     private readonly bool _isPrivate;

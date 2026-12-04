@@ -11,8 +11,8 @@
 
     <ApplicationTitle>Xer</ApplicationTitle>
     <ApplicationId>com.xer.browser</ApplicationId>
-    <ApplicationDisplayVersion>1.4.9</ApplicationDisplayVersion>
-    <ApplicationVersion>149</ApplicationVersion>
+    <ApplicationDisplayVersion>1.4.10</ApplicationDisplayVersion>
+    <ApplicationVersion>150</ApplicationVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and Exists('$(LOCALAPPDATA)\Android\Sdk')">$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDirectory>

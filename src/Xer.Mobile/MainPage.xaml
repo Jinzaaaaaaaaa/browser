@@ -260,7 +260,7 @@
                                VerticalOptions="Center" />
                         <Button x:Name="UpdatePillActionBtn"
                                 Grid.Column="2"
-                                Text="Open Release"
+                                Text="Update"
                                 FontSize="12.5"
                                 FontAttributes="Bold"
                                 CornerRadius="8"

@@ -9,7 +9,7 @@
     <AssemblyName>SearchBrowserSetup</AssemblyName>
     <RootNamespace>SearchBrowser.Installer</RootNamespace>
     <ApplicationIcon>..\SearchBrowser\Assets\app.ico</ApplicationIcon>
-    <Version>1.4.9</Version>
+    <Version>1.4.10</Version>
     <Product>Xer Setup</Product>
     <Authors>Xer Contributors</Authors>
     <PublishSingleFile>true</PublishSingleFile>

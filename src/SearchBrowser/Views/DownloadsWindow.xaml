@@ -8,23 +8,22 @@
  Foreground="{DynamicResource TextPrimaryBrush}" FontFamily="{StaticResource UiFont}">
  <Grid Margin="20" MaxWidth="1000">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <WrapPanel Margin="0,0,0,14">
-   <TextBlock Text="Downloads" FontSize="24" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,24,8"/>
-   <TextBox x:Name="Search" Style="{StaticResource MinimalTextBoxStyle}" helpers:ControlHints.Placeholder="Search downloads…" Width="230" Height="34" Margin="0,0,8,8" VerticalContentAlignment="Center" TextChanged="Filter_Changed" ToolTip="Search filenames or source URLs" AutomationProperties.Name="Search downloads"/>
-   <Button Content="Close" Style="{StaticResource PillButtonStyle}" Click="Close_Click" MinHeight="32" Margin="0,0,0,8"/>
-  </WrapPanel>
-  <WrapPanel Grid.Row="1" Margin="0,0,0,10">
+  <Grid Margin="0,0,0,14">
+   <TextBox x:Name="Search" Background="{DynamicResource BgCardBrush}" Style="{StaticResource MinimalTextBoxStyle}" helpers:ControlHints.Placeholder="Search downloads…" Height="34" VerticalContentAlignment="Center" TextChanged="Filter_Changed" ToolTip="Search filenames or source URLs" AutomationProperties.Name="Search downloads"/>
+  </Grid>
+  <Grid Grid.Row="1" Margin="0,0,0,10">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
    <ComboBox x:Name="Filter" SelectedIndex="0" Width="145" MinHeight="32" SelectionChanged="Filter_Changed" Margin="0,0,8,6" AutomationProperties.Name="Download status filter">
     <ComboBoxItem Content="All"/><ComboBoxItem Content="In progress"/><ComboBoxItem Content="Completed"/><ComboBoxItem Content="Failed / cancelled"/>
    </ComboBox>
-   <ComboBox x:Name="Sort" SelectedIndex="0" Width="125" MinHeight="32" SelectionChanged="Filter_Changed" Margin="0,0,8,6" AutomationProperties.Name="Download sort order">
+   <ComboBox x:Name="Sort" Grid.Column="1" SelectedIndex="0" Width="125" MinHeight="32" SelectionChanged="Filter_Changed" Margin="0,0,8,6" AutomationProperties.Name="Download sort order">
     <ComboBoxItem Content="Newest first"/><ComboBoxItem Content="Oldest first"/>
    </ComboBox>
-   <Button x:Name="ClearButton" Style="{StaticResource PillButtonStyle}" Content="Clear completed" MinHeight="32" Click="Clear_Click" Margin="0,0,0,6" ToolTip="Remove completed and cancelled records; keep downloaded files"/>
-  </WrapPanel>
+   <Button x:Name="ClearButton" Grid.Column="2" HorizontalAlignment="Right" Style="{StaticResource PillButtonStyle}" Content="Clear completed" MinHeight="32" Click="Clear_Click" Margin="0,0,0,6" ToolTip="Remove completed and cancelled records; keep downloaded files"/>
+  </Grid>
   <Grid Grid.Row="2">
    <ListBox x:Name="Rows" Background="Transparent" BorderThickness="0" HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling">
-    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource CleanListBoxItemStyle}"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="{DynamicResource BgHoverBrush}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
+    <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem" BasedOn="{StaticResource DesktopSurfaceListItemStyle}"><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/><Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="Background" Value="{DynamicResource BgHoverBrush}"/></Trigger></Style.Triggers></Style></ListBox.ItemContainerStyle>
     <ListBox.ItemTemplate><DataTemplate><controls:DownloadRow/></DataTemplate></ListBox.ItemTemplate>
    </ListBox>
    <TextBlock x:Name="Empty" Text="No downloads yet" HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>

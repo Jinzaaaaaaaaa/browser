@@ -20,6 +20,40 @@ public sealed class MobileBrowsingTests
     }
 
     [Fact]
+    public void CurrentSpaceSearchScopesBothModesByStableIdAndKeepsOrder()
+    {
+        var tabs = Enumerable.Range(0, 6).Select(i => new BrowserTab
+        {
+            Id = $"tab-{i}", SpaceId = i < 3 ? "personal-id" : "work-id",
+            Title = i == 4 ? "Work only" : "Shared", Url = $"https://site.test/{i}"
+        }).ToArray();
+        bool IsPrivate(string id) => id == "tab-2" || id == "tab-5";
+        Assert.Equal(new[] { "tab-0", "tab-1" }, MobileTabQuery.Filter(tabs, IsPrivate, false, "personal-id", false, "").Select(t => t.Id));
+        Assert.Empty(MobileTabQuery.Filter(tabs, IsPrivate, false, "personal-id", false, "WORK ONLY"));
+        Assert.Equal("tab-2", Assert.Single(MobileTabQuery.Filter(tabs, IsPrivate, true, "personal-id", false, "shared")).Id);
+        Assert.Equal("tab-5", Assert.Single(MobileTabQuery.Filter(tabs, IsPrivate, true, "work-id", false, "SITE.TEST/5")).Id);
+        Assert.Empty(MobileTabQuery.Filter(tabs, IsPrivate, false, "custom-restored-id", false, ""));
+    }
+
+    [Fact]
+    public void SpaceCountsAndCustomIdentitySurviveRenameAndSessionRestore()
+    {
+        var session = new SessionState { ActiveSpaceId = "custom-id" };
+        foreach (var (id, count) in new[] { ("personal-id", 3), ("work-id", 2), ("custom-id", 1) })
+        {
+            var space = new Space { Id = id, Name = id };
+            for (int i = 0; i < count; i++) space.Tabs.Add(new BrowserTab { Id = $"{id}-{i}", SpaceId = id });
+            session.Spaces.Add(space);
+        }
+        session.Spaces[2].Name = "Renamed custom Space";
+        var restored = System.Text.Json.JsonSerializer.Deserialize<SessionState>(System.Text.Json.JsonSerializer.Serialize(session))!;
+        var tabs = restored.Spaces.SelectMany(s => s.Tabs).ToArray();
+        Assert.Equal(3, MobileTabQuery.Filter(tabs, _ => false, false, "personal-id", false, "").Count());
+        Assert.Equal(2, MobileTabQuery.Filter(tabs, _ => false, false, "work-id", false, "").Count());
+        Assert.Equal("custom-id-0", Assert.Single(MobileTabQuery.Filter(tabs, _ => false, false, restored.ActiveSpaceId, false, "")).Id);
+    }
+
+    [Fact]
     public void NavigationRejectsStaleFailedPrivateAndRestoredCallbacksButAllowsRevisits()
     {
         var policy = new MobileNavigationLedger();

@@ -46,7 +46,7 @@ public static class InstallerEngine
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "SearchBrowser");
 
-    public static string InstallAppDirectory => Path.Combine(InstallRootDirectory, "App");
+    public static string InstallAppDirectory => App.LaunchOptions.UpdateDirectory ?? Path.Combine(InstallRootDirectory, "App");
     public static string InstallDataDirectory => Path.Combine(InstallRootDirectory, "Data");
     public static string InstalledExePath => Path.Combine(InstallAppDirectory, "Xer.exe");
     public static string InstalledSetupPath => Path.Combine(InstallRootDirectory, "SearchBrowserSetup.exe");
@@ -240,6 +240,7 @@ public static class InstallerEngine
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), $"SearchBrowserSetup_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempRoot);
+        bool preserveRecovery = false;
 
         try
         {
@@ -299,20 +300,33 @@ public static class InstallerEngine
             await StopInstalledBrowserProcessesAsync(confirmCloseRunningApp, ct);
 
             progress.Report(new InstallProgressReport("Installing files", "Updating Xer application folder...", null));
-            Directory.CreateDirectory(InstallRootDirectory);
-            Directory.CreateDirectory(InstallDataDirectory);
-            SwapStagingIntoAppDirectory(stagingDir);
-            CopySelfAsInstalledSetup();
+            if (options.UpdateDirectory != null)
+                PortableUpdateFiles.Apply(stagingDir, options.UpdateDirectory, options.DataDirectory!, Path.Combine(tempRoot, "backup"));
+            else
+            {
+                Directory.CreateDirectory(InstallRootDirectory);
+                Directory.CreateDirectory(InstallDataDirectory);
+                SwapStagingIntoAppDirectory(stagingDir);
+                CopySelfAsInstalledSetup();
+            }
 
             progress.Report(new InstallProgressReport("Finishing setup", "Creating shortcuts and app registration...", 100));
-            UpdateShortcuts(createDesktopShortcut, createStartMenuShortcut);
-            RegisterInstalledApp();
+            if (options.UpdateDirectory == null)
+            {
+                UpdateShortcuts(createDesktopShortcut, createStartMenuShortcut);
+                RegisterInstalledApp();
+            }
+        }
+        catch (AggregateException)
+        {
+            preserveRecovery = true;
+            throw;
         }
         finally
         {
             try
             {
-                if (Directory.Exists(tempRoot))
+                if (!preserveRecovery && Directory.Exists(tempRoot))
                     Directory.Delete(tempRoot, recursive: true);
             }
             catch

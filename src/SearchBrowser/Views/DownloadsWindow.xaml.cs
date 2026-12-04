@@ -7,6 +7,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using SearchBrowser.Models;
 using SearchBrowser.Services;
+using SearchBrowser.Helpers;
 
 namespace SearchBrowser.Views;
 
@@ -22,6 +23,7 @@ public partial class DownloadsWindow : Window
     {
         _app = app;
         InitializeComponent();
+        DesktopSurfaceHost.Configure(this, "Downloads");
         _view = new CollectionViewSource { Source = app.Downloads }.View;
         _view.Filter = Matches;
         Rows.ItemsSource = _view;
@@ -36,7 +38,6 @@ public partial class DownloadsWindow : Window
             foreach (var item in _observed) item.PropertyChanged -= ItemChanged;
             _observed.Clear();
         };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { Close(); e.Handled = true; } };
         Refresh();
     }
 

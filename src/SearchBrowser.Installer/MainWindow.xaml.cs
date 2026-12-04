@@ -31,7 +31,7 @@ public partial class MainWindow : Window
 
     private void ConfigureInitialView()
     {
-        InstallPathText.Text = InstallerEngine.InstallRootDirectory;
+        InstallPathText.Text = _options.UpdateDirectory ?? InstallerEngine.InstallRootDirectory;
 
         var localZip = InstallerEngine.FindAdjacentLocalPackageZip();
         var repo = InstallerEngine.GetConfiguredRepository(_options.RepoOverride);
@@ -68,7 +68,7 @@ public partial class MainWindow : Window
                 ? "Downloads the newest release and updates your existing installation while keeping bookmarks and settings."
                 : $"Installed version {version}. Downloads the newest release while keeping bookmarks and settings.";
             PrimaryBtn.Content = "Download & Update";
-            UninstallBtn.Visibility = Visibility.Visible;
+            UninstallBtn.Visibility = _options.UpdateDirectory == null ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {

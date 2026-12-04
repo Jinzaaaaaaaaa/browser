@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Reflection;
 using System.Net;
 using System.Net.Sockets;
@@ -11,6 +12,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -50,12 +52,32 @@ internal static class DesktopManagementEvaluator
             new HistoryEntry { Id = "test-visit-old", Title = "TEST fixture: previous day", Url = "https://example.test/old", VisitedUtc = DateTime.UtcNow.AddDays(-2) }
         });
         storage.TrySaveHistory(app.History);
-        string fixture = Path.Combine(root, "TEST fixture Unicode \u6e2c\u8a66 document.txt");
+        string fixture = Path.Combine(root, "TEST fixture Unicode \u6e2c\u8a66 document.md");
         await File.WriteAllTextAsync(fixture, "Xer desktop drag TEST fixture. Non-sensitive local bytes.\n");
         long size = new FileInfo(fixture).Length;
         app.Downloads.Add(new DownloadItem { Id = "test-completed", FileName = Path.GetFileName(fixture), FullPath = fixture, Url = "https://example.test/fixture", State = DownloadState.Completed, BytesReceived = size, TotalBytes = size });
         app.Downloads.Add(new DownloadItem { Id = "test-interrupted", FileName = "TEST interrupted.zip", State = DownloadState.Interrupted, FailureReason = "Test fixture: interrupted transfer" });
         app.Downloads.Add(new DownloadItem { Id = "test-missing", FileName = "TEST missing.txt", FullPath = Path.Combine(root, "missing.txt"), State = DownloadState.Completed });
+        string png = Path.Combine(root, "TEST image.png");
+        await File.WriteAllBytesAsync(png, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="));
+        string archive = Path.Combine(root, "TEST archive.zip");
+        using (var zip = ZipFile.Open(archive, ZipArchiveMode.Create))
+        { var entry = zip.CreateEntry("TEST document.md"); using var writer = new StreamWriter(entry.Open()); writer.Write("Xer native ZIP drag fixture"); }
+        foreach (string path in new[] { png, archive })
+        {
+            long length = new FileInfo(path).Length;
+            app.Downloads.Add(new DownloadItem { FileName = Path.GetFileName(path), FullPath = path, Url = "https://example.test/fixture", State = DownloadState.Completed, BytesReceived = length, TotalBytes = length });
+        }
+        var dragEvents = new List<object>();
+        int dragSession = 0;
+        foreach (var dragEvent in new[] { DownloadRow.DragPreparingEvent, DownloadRow.DragStartedEvent, DownloadRow.DragFinishedEvent })
+            EventManager.RegisterClassHandler(typeof(DownloadRow), dragEvent, new RoutedEventHandler((_, e) =>
+            {
+                if (e.RoutedEvent == DownloadRow.DragPreparingEvent) dragSession++;
+                dragEvents.Add(new { Session = dragSession, Event = e.RoutedEvent.Name, NativeActive = DesktopDownloadActions.IsFileDragActive });
+                Console.WriteLine($"TEST drag {dragSession}: {e.RoutedEvent.Name}, native={DesktopDownloadActions.IsFileDragActive}");
+                File.WriteAllText(Path.Combine(outputDir, "desktop-native-drag-events.json"), JsonSerializer.Serialize(dragEvents, new JsonSerializerOptions { WriteIndented = true }));
+            }));
         var windows = new List<Window>();
         try
         {
@@ -83,6 +105,18 @@ internal static class DesktopManagementEvaluator
 
             var main = new MainWindow(app) { Title = "Xer TEST harness - isolated data", Width = 1100, Height = 760 };
             windows.Add(main); main.Show(); await SettleAsync();
+            main.AddHandler(DragDrop.QueryContinueDragEvent, new QueryContinueDragEventHandler((_, e) =>
+            {
+                if (dragEvents.Count >= 500) return;
+                dragEvents.Add(new { Session = dragSession, Event = "QueryContinue", Keys = e.KeyStates.ToString(), Action = e.Action.ToString(), Escape = e.EscapePressed });
+                File.WriteAllText(Path.Combine(outputDir, "desktop-native-drag-events.json"), JsonSerializer.Serialize(dragEvents, new JsonSerializerOptions { WriteIndented = true }));
+            }), true);
+            main.AddHandler(DragDrop.GiveFeedbackEvent, new GiveFeedbackEventHandler((_, e) =>
+            {
+                if (dragEvents.Count >= 500) return;
+                dragEvents.Add(new { Session = dragSession, Event = "GiveFeedback", Effect = e.Effects.ToString() });
+                File.WriteAllText(Path.Combine(outputDir, "desktop-native-drag-events.json"), JsonSerializer.Serialize(dragEvents, new JsonSerializerOptions { WriteIndented = true }));
+            }), true);
             var second = new MainWindow(app) { Title = "Xer TEST second window", Width = 1000, Height = 700 };
             windows.Add(second); second.Show(); await SettleAsync();
             second.Hide();
@@ -98,6 +132,36 @@ internal static class DesktopManagementEvaluator
             }
             Check(storage.LoadSettings().DesktopToolbar?.Hidden.Contains("downloads") == true, "toolbar persisted to isolated settings");
             Check((bool)Invoke(main, "SaveToolbarPreferences", new DesktopToolbarPreferences())!, "toolbar reset");
+            object? activeTab = typeof(MainWindow).GetField("_activeTab", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main);
+            int ownerClosing = 0, ownerStateChanges = 0;
+            System.ComponentModel.CancelEventHandler onOwnerClosing = (_, _) => ownerClosing++;
+            EventHandler onOwnerState = (_, _) => ownerStateChanges++;
+            foreach (var state in new[] { WindowState.Normal, WindowState.Maximized })
+            {
+                main.WindowState = state; await SettleAsync();
+                ownerClosing = 0; ownerStateChanges = 0;
+                main.Closing += onOwnerClosing; main.StateChanged += onOwnerState;
+                try
+                {
+                    foreach (string kind in new[] { "History", "Downloads", "Customize toolbar" })
+                    {
+                        for (int cycle = 0; cycle < 30; cycle++)
+                        {
+                            Window surface = kind switch { "History" => new HistoryWindow(app, main), "Downloads" => new DownloadsWindow(app) { Owner = main }, _ => new ToolbarCustomizationWindow(settings.DesktopToolbar, p => (bool)Invoke(main, "SaveToolbarPreferences", p)!) { Owner = main } };
+                            surface.Show();
+                            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                            if (cycle % 2 == 0) ((Button)surface.FindName("SurfaceCloseButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                            else surface.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(surface), Environment.TickCount, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+                            bool dismissed = !surface.IsVisible;
+                            if (!dismissed) { surface.Close(); throw new InvalidOperationException($"{kind} {(cycle % 2 == 0 ? "X" : "Escape")} did not dismiss its surface"); }
+                            if (main.WindowState != state || !ReferenceEquals(activeTab, typeof(MainWindow).GetField("_activeTab", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(main))) throw new InvalidOperationException("Child close altered owner state or active tab");
+                        }
+                        Check(ownerClosing == 0 && ownerStateChanges == 0, $"{kind}: 30 X/Escape cycles preserve {state} owner/tab (no Closing/StateChanged)");
+                    }
+                }
+                finally { main.Closing -= onOwnerClosing; main.StateChanged -= onOwnerState; }
+            }
+            main.WindowState = WindowState.Normal; await SettleAsync();
             var history = new HistoryWindow(app, main); windows.Add(history); history.Show(); await SettleAsync();
             Capture(history, Path.Combine(outputDir, "desktop-history-test-fixtures.png")); history.Close();
             Check(app.RemoveHistoryVisit("test-visit-a"), "remove stable history ID");
@@ -113,22 +177,43 @@ internal static class DesktopManagementEvaluator
             main.Activate(); Invoke(main, "OpenDownloadsPopup"); await SettleAsync();
             var popup = (Popup)main.FindName("DownloadsPopup");
             Check(popup.IsOpen, "actual downloads popup opened");
+            void CheckPopupAnchor(string scenario)
+            {
+                var anchor = (FrameworkElement)popup.PlacementTarget;
+                var child = (FrameworkElement)popup.Child;
+                var right = anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight));
+                var panelRight = child.PointToScreen(new Point(child.ActualWidth, 0));
+                double scale = PresentationSource.FromVisual(anchor)?.CompositionTarget?.TransformToDevice.M22 ?? 1;
+                Check(Math.Abs(right.X - panelRight.X) <= 8 * scale, $"popup right edge follows rendered anchor: {scenario}");
+                Check(Math.Abs(panelRight.Y - right.Y - 6 * scale) <= 1.5, $"popup uses one six-DIP gap: {scenario}");
+                var panelBounds = new Rect(child.PointToScreen(new Point()), child.PointToScreen(new Point(child.ActualWidth, child.ActualHeight)));
+                Check(Win32WindowHelper.GetMonitorWorkAreaPixels(main).Contains(panelBounds), $"popup remains inside monitor work area: {scenario}");
+                results.Add(new { Check = "popup screen coordinates", Scenario = scenario, AnchorRight = right.X, PanelRight = panelRight.X, GapPixels = panelRight.Y - right.Y, Scale = scale });
+            }
+            CheckPopupAnchor("initial");
+            main.Left += 20; await SettleAsync(); Check(popup.IsOpen, "popup remains open after owner movement"); CheckPopupAnchor("move");
+            main.Width -= 40; await SettleAsync(); CheckPopupAnchor("resize");
+            Check((bool)Invoke(main, "SaveToolbarPreferences", new DesktopToolbarPreferences { Order = ["downloads"] })!, "toolbar reordered while popup open");
+            await SettleAsync(); CheckPopupAnchor("reorder");
+            Check((bool)Invoke(main, "SaveToolbarPreferences", new DesktopToolbarPreferences { Hidden = ["downloads"] })!, "downloads hidden while popup open");
+            await SettleAsync(); Check(ReferenceEquals(popup.PlacementTarget, main.FindName("MoreMenuBtn")), "hidden downloads anchors to visible main menu"); CheckPopupAnchor("hidden");
+            Check((bool)Invoke(main, "SaveToolbarPreferences", new DesktopToolbarPreferences())!, "restore toolbar defaults after anchoring checks");
+            await SettleAsync();
             Capture((FrameworkElement)popup.Child, Path.Combine(outputDir, "desktop-downloads-popup-test-fixtures.png"));
             popup.IsOpen = false;
             results.Add(new { Check = "WPF management surfaces rendered", Passed = true, ElapsedMilliseconds = watch.ElapsedMilliseconds });
             if (hold)
             {
-                string png = Path.Combine(root, "TEST image.png");
-                await File.WriteAllBytesAsync(png, Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1sAAAAASUVORK5CYII="));
+                main.Topmost = true; // Test-only: lets Explorer stay behind this target during cross-window input automation.
                 string large = Path.Combine(root, "TEST large 1MiB.bin");
                 await File.WriteAllBytesAsync(large, Enumerable.Range(0, 1024 * 1024).Select(i => (byte)(i % 251)).ToArray());
-                foreach (string path in new[] { png, large })
+                foreach (string path in new[] { large })
                 {
                     long length = new FileInfo(path).Length;
                     app.Downloads.Add(new DownloadItem { FileName = Path.GetFileName(path), FullPath = path, Url = "https://example.test/fixture", State = DownloadState.Completed, BytesReceived = length, TotalBytes = length });
                 }
                 var expected = new Dictionary<string, (long Size, string Hash)>(StringComparer.Ordinal);
-                foreach (string path in new[] { fixture, png, large })
+                foreach (string path in new[] { fixture, png, archive, large })
                     expected.Add(Path.GetFileName(path), (new FileInfo(path).Length, Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path))).ToLowerInvariant()));
                 using var server = new DropFixtureServer();
                 main.OpenExternalUrl(server.Url);
@@ -158,7 +243,7 @@ internal static class DesktopManagementEvaluator
                             long length = file.GetProperty("size").GetInt64();
                             string hash = file.GetProperty("sha256").GetString() ?? "";
                             bool passed = expected.TryGetValue(name, out var value) && value.Size == length && value.Hash == hash;
-                            drops.Add(new { Name = name, Size = length, Sha256 = hash, Passed = passed });
+                            drops.Add(new { Source = message.RootElement.GetProperty("source").GetString(), Name = name, Size = length, Sha256 = hash, Passed = passed });
                             Console.WriteLine($"{(passed ? "PASS" : "FAIL")} native file drop: {name} ({length} bytes)");
                         }
                         File.WriteAllText(Path.Combine(outputDir, "desktop-native-drop-results.json"), JsonSerializer.Serialize(drops, new JsonSerializerOptions { WriteIndented = true }));
@@ -214,14 +299,13 @@ internal static class DesktopManagementEvaluator
         <title>Xer TEST native file drop</title>
         <style>body{background:#101010;color:#eee;font:18px system-ui;margin:24px}#dropzone{min-height:350px;border:3px dashed #aaa;padding:32px;border-radius:12px}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
         <h1>TEST native file drop target</h1><p>Drop TEST downloads here. Nothing is uploaded or sent.</p>
-        <section id="dropzone" tabindex="0" aria-label="Test file drop target">Drop text, PNG, or 1 MiB TEST file here.<pre id="result" aria-live="polite"></pre></section>
+        <section id="dropzone" tabindex="0" aria-label="Test file drop target">Drop Markdown, PNG, ZIP, or 1 MiB TEST file here.<pre id="result" aria-live="polite"></pre></section>
+        <p><label>Standard file input (drop a TEST file): <input id="fileinput" type="file" multiple></label></p>
         <script>
         const zone=document.getElementById('dropzone');
         const output=document.getElementById('result');
         zone.addEventListener('dragover',event=>{event.preventDefault();event.dataTransfer.dropEffect='copy';});
-        zone.addEventListener('drop',async event=>{
-          event.preventDefault();
-          const files=Array.from(event.dataTransfer.files);
+        async function inspect(files,source){
           try {
             const values=[];
             for(const file of files){
@@ -231,9 +315,11 @@ internal static class DesktopManagementEvaluator
               values.push({name:file.name,size:file.size,sha256});
             }
             output.replaceChildren(JSON.stringify(values,null,2));
-            window.chrome.webview.postMessage({type:'xer-test-drop',files:values});
+            window.chrome.webview.postMessage({type:'xer-test-drop',source,files:values});
           } catch(error) { output.replaceChildren('TEST drop failed: '+error.name); }
-        });
+        }
+        zone.addEventListener('drop',event=>{event.preventDefault();inspect(Array.from(event.dataTransfer.files),'dropzone');});
+        document.getElementById('fileinput').addEventListener('change',event=>inspect(Array.from(event.target.files),'fileinput'));
         </script></html>
         """;
     private static object? Invoke(object target, string name, params object[] args) => target.GetType().GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(target, args);

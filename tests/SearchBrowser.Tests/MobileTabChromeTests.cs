@@ -27,12 +27,15 @@ public sealed class MobileTabChromeTests
     }
 
     [Fact]
-    public void GridCardsHideDetailsButKeepListActionAlternative()
+    public void GridCardsKeepPreviewsAndOnlyCenteredBottomAction()
     {
         var page = ReadPage("TabsSpacesPage");
         var template = Assert.Single(page.Descendants(), e => e.Name.LocalName == "DataTemplate");
-        var menu = Assert.Single(template.Descendants(), e => (string?)e.Attribute("Clicked") == "TabActions_Clicked");
-        Assert.Equal("{Binding ShowDetails}", (string?)menu.Parent!.Attribute("IsVisible"));
+        Assert.DoesNotContain(page.Descendants(), e => new[] { "NewSpace_Clicked", "Layout_Clicked", "Overflow_Clicked", "TabActions_Clicked" }.Contains((string?)e.Attribute("Clicked")));
+        var add = Assert.Single(page.Descendants(), e => (string?)e.Attribute("Clicked") == "NewTab_Clicked");
+        Assert.Equal("Center", (string?)add.Attribute("HorizontalOptions"));
+        Assert.Null(add.Parent!.Attribute("ColumnDefinitions"));
+        Assert.Contains(template.Descendants(), e => (string?)e.Attribute("Source") == "{Binding Preview}");
         Assert.Contains(template.Descendants(), e => (string?)e.Attribute("LongPressed") == "TabCard_LongPressed");
         var title = Assert.Single(template.Descendants(), e => e.Name.LocalName == "Label" && (string?)e.Attribute("Text") == "{Binding Tab.Title}");
         Assert.Equal("1", (string?)title.Attribute("MaxLines"));

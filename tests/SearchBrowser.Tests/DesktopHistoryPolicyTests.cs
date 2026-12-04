@@ -8,6 +8,25 @@ namespace SearchBrowser.Tests;
 
 public sealed class DesktopHistoryPolicyTests
 {
+    [Theory]
+    [InlineData(1009)]
+    [InlineData(10000)]
+    public void LargeHistorySearchPreservesIdsOrderingAndExactMatches(int count)
+    {
+        var origin = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var visits = Enumerable.Range(0, count).Select(i => new HistoryEntry
+        {
+            Id = $"visit-{i}", Title = $"Fixture {i}",
+            Url = $"https://example.test/{i}", VisitedUtc = origin.AddSeconds(i)
+        }).ToArray();
+        var all = DesktopHistoryPolicy.Search(visits, "", CancellationToken.None).ToArray();
+        Assert.Equal(count, all.Length);
+        Assert.Equal(count, all.Select(v => v.Id).Distinct().Count());
+        Assert.Equal(visits.Reverse().Select(v => v.Id), all.Select(v => v.Id));
+        Assert.Equal($"visit-{count - 1}", Assert.Single(DesktopHistoryPolicy.Search(visits, $"Fixture {count - 1}", CancellationToken.None)).Id);
+        Assert.Empty(DesktopHistoryPolicy.Search(visits, "no-match-fixture", CancellationToken.None));
+    }
+
     [Fact]
     public void LocalCalendarGrouping_UsesZoneAndPreservesUnknownDates()
     {

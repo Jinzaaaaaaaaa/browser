@@ -3,6 +3,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -37,7 +38,8 @@ public static class AppUpdateService
         string? LatestVersion = null,
         string? ReleasePageUrl = null,
         string? SetupDownloadUrl = null,
-        string? PackageDownloadUrl = null);
+        string? PackageDownloadUrl = null,
+        string? SetupSha256 = null);
 
     private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(5) };
 
@@ -156,11 +158,19 @@ public static class AppUpdateService
 
     public static string? FindInstalledSetupPath()
     {
+        foreach (var adjacent in new[] { Path.Combine(AppContext.BaseDirectory, "SearchBrowserSetup.exe"), Path.Combine(AppContext.BaseDirectory, "release", "SearchBrowserSetup.exe") })
+            if (SupportsInPlaceUpdate(adjacent)) return adjacent;
         var setupPath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "SearchBrowser",
             "SearchBrowserSetup.exe");
-        return File.Exists(setupPath) ? setupPath : null;
+        return SupportsInPlaceUpdate(setupPath) ? setupPath : null;
+    }
+
+    private static bool SupportsInPlaceUpdate(string path)
+    {
+        try { return File.Exists(path) && TryParseVersionTag(FileVersionInfo.GetVersionInfo(path).ProductVersion, out var version) && version >= new Version(1, 4, 10); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception) { return false; }
     }
 
     public static bool TryParseVersionTag(string? raw, out Version version)
@@ -195,6 +205,7 @@ public static class AppUpdateService
                 : null;
 
             string? setupUrl = null;
+            string? setupSha256 = null;
             string? packageUrl = null;
 
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
@@ -211,7 +222,12 @@ public static class AppUpdateService
                         continue;
 
                     if (string.Equals(name, "SearchBrowserSetup.exe", StringComparison.OrdinalIgnoreCase))
+                    {
                         setupUrl = url;
+                        var digest = asset.TryGetProperty("digest", out var digestProp) && digestProp.ValueKind == JsonValueKind.String ? digestProp.GetString() : null;
+                        if (digest?.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase) == true)
+                            setupSha256 = digest[7..];
+                    }
                     else if (string.Equals(name, "SearchBrowser-win-x64.zip", StringComparison.OrdinalIgnoreCase))
                         packageUrl = url;
                 }
@@ -241,7 +257,8 @@ public static class AppUpdateService
                 label,
                 htmlUrl,
                 setupUrl,
-                packageUrl);
+                packageUrl,
+                setupSha256);
         }
         catch (Exception ex)
         {
@@ -288,41 +305,114 @@ public static class AppUpdateService
         }
     }
 
-    public static void LaunchReleaseUpdate(
+    private static bool _updateInProgress;
+    private static readonly HttpClient SetupHttp = new(new SocketsHttpHandler { UseCookies = false, Credentials = null }) { Timeout = TimeSpan.FromMinutes(5) };
+
+    public static bool CanDownloadSetup(ReleaseCheckResult release)
+    {
+        if (!release.Success || !release.UpdateAvailable || !TryParseVersionTag(release.LatestVersion, out _) ||
+            release.SetupSha256 is not { Length: 64 } digest || !digest.All(Uri.IsHexDigit) ||
+            !Uri.TryCreate(release.SetupDownloadUrl, UriKind.Absolute, out var url)) return false;
+        var expected = $"https://github.com/{GetConfiguredReleaseRepository()}/releases/download/{Uri.EscapeDataString(release.LatestVersion!)}/SearchBrowserSetup.exe";
+        return string.Equals(url.AbsoluteUri, expected, StringComparison.Ordinal);
+    }
+
+    internal static async Task DownloadVerifiedSetupAsync(HttpClient client, Uri url, string digest, string path, CancellationToken token)
+    {
+        const long limit = 256L * 1024 * 1024;
+        bool created = false, verified = false;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.UserAgent.ParseAdd($"Xer-Windows/{CurrentVersion}");
+            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+            response.EnsureSuccessStatusCode();
+            var destination = response.RequestMessage?.RequestUri ?? url;
+            if (destination.Scheme != "https" || (destination.Host != "github.com" && destination.Host != "release-assets.githubusercontent.com" && destination.Host != "objects.githubusercontent.com"))
+                throw new InvalidDataException("The update download redirected outside the official release host.");
+            if (response.Content.Headers.ContentLength is > limit or 0) throw new InvalidDataException("The update installer has an invalid size.");
+            await using var input = await response.Content.ReadAsStreamAsync(token);
+            await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+            {
+                created = true;
+                byte[] buffer = new byte[81920];
+                long total = 0;
+                int read;
+                while ((read = await input.ReadAsync(buffer, token)) > 0)
+                {
+                    total += read;
+                    if (total > limit) throw new InvalidDataException("The update installer exceeds the supported size.");
+                    await output.WriteAsync(buffer.AsMemory(0, read), token);
+                }
+                if (total == 0) throw new InvalidDataException("The update installer is empty.");
+            }
+            await using var file = File.OpenRead(path);
+            var actual = await SHA256.HashDataAsync(file, token);
+            if (!CryptographicOperations.FixedTimeEquals(actual, Convert.FromHexString(digest)))
+                throw new InvalidDataException("The update installer failed SHA-256 verification.");
+            verified = true;
+        }
+        finally { if (created && !verified) File.Delete(path); }
+    }
+
+    public static async Task LaunchReleaseUpdateAsync(
         Window owner,
         App app,
         ReleaseCheckResult release,
-        Action<string>? openReleaseUrlFallback = null)
+        Action<string>? reportStatus = null)
     {
-        var setupPath = FindInstalledSetupPath();
-        if (!string.IsNullOrEmpty(setupPath))
+        if (_updateInProgress || !release.Success || !release.UpdateAvailable) return;
+        _updateInProgress = true;
+        try
         {
+            var setupPath = FindInstalledSetupPath();
+            if (setupPath == null && !CanDownloadSetup(release))
+                throw new InvalidDataException("This release has no verifiable Windows installer. The publisher must attach SearchBrowserSetup.exe with its GitHub SHA-256 digest.");
             var versionLabel = release.LatestVersion ?? "latest release";
             if (!SearchDialogWindow.Confirm(
                     owner,
                     "Install Update",
-                    $"Xer needs to close before installing {versionLabel}. Close and run SearchBrowserSetup now?",
-                    confirmLabel: "Close & Update",
+                    $"Download and install {versionLabel}? Xer will close after the installer is ready. Your browser data will be kept.",
+                    confirmLabel: "Update",
                     cancelLabel: "Cancel",
                     eyebrow: "UPDATE"))
                 return;
-
-            app.Storage.SaveSession(app.Session);
-            app.Storage.SaveSettings(app.Settings);
-            Process.Start(new ProcessStartInfo(setupPath, "--update") { UseShellExecute = true });
-            Application.Current.Shutdown();
-            return;
-        }
-
-        var releaseUrl = release.ReleasePageUrl;
-        if (!string.IsNullOrWhiteSpace(releaseUrl) &&
-            Uri.TryCreate(releaseUrl, UriKind.Absolute, out var uri) &&
-            string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
-        {
-            if (openReleaseUrlFallback != null)
-                openReleaseUrlFallback(uri.ToString());
+            if (setupPath == null)
+            {
+                reportStatus?.Invoke("Downloading update…");
+                var directory = Path.Combine(app.Storage.DataDirectory, "UpdateCache", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                setupPath = Path.Combine(directory, "SearchBrowserSetup.exe");
+                await DownloadVerifiedSetupAsync(SetupHttp, new Uri(release.SetupDownloadUrl!), release.SetupSha256!, setupPath, CancellationToken.None);
+                if (!SupportsInPlaceUpdate(setupPath)) throw new InvalidDataException("This installer does not support preserving an in-place Xer installation. Installer v1.4.10 or newer is required.");
+            }
             else
-                Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
+            {
+                // Run outside application binaries so an adjacent installer can also be updated.
+                var directory = Path.Combine(app.Storage.DataDirectory, "UpdateCache", Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                var stagedSetup = Path.Combine(directory, "SearchBrowserSetup.exe");
+                File.Copy(setupPath, stagedSetup);
+                setupPath = stagedSetup;
+            }
+            reportStatus?.Invoke("Starting installer…");
+            app.FlushPendingStorageWrites();
+            app.Storage.SaveSession(app.Session);
+            if (!app.Storage.SaveSettings(app.Settings)) throw new IOException("Settings could not be saved. Xer has not closed.");
+            var start = new ProcessStartInfo(setupPath) { UseShellExecute = true };
+            start.ArgumentList.Add("--update");
+            start.ArgumentList.Add("--update-directory");
+            start.ArgumentList.Add(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+            start.ArgumentList.Add("--data-directory");
+            start.ArgumentList.Add(app.Storage.DataDirectory);
+            if (Process.Start(start) == null)
+                throw new IOException("The update installer could not be started.");
+            Application.Current.Shutdown();
         }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            SearchDialogWindow.ShowNotice(owner, "Update could not start", ex.Message);
+        }
+        finally { _updateInProgress = false; reportStatus?.Invoke("Update"); }
     }
 }

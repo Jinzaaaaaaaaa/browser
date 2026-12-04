@@ -114,14 +114,16 @@ public partial class MainWindow : Window
         _app.Downloads.CollectionChanged += Downloads_CollectionChanged;
         DownloadsPopupList.ItemsSource = _popupDownloads;
         DownloadsPopup.Placement = PlacementMode.Custom;
-        DownloadsPopup.CustomPopupPlacementCallback = (popup, target, offset) =>
-            [new CustomPopupPlacement(new Point(target.Width - popup.Width, target.Height + 6), PopupPrimaryAxis.Vertical)];
+        DownloadsPopup.CustomPopupPlacementCallback = PlaceDownloadsPopup;
+        DesktopSurfaceHost.AttachHighContrast(DownloadsPopupCard);
+        TopRightCluster.LayoutUpdated += (_, _) => ReanchorDownloadsPopup();
+        DpiChanged += (_, _) => ReanchorDownloadsPopup(force: true);
         SyncDownloadsPopupList();
         UpdateDownloadsToolbarIndicator();
 
         StateChanged += MainWindow_StateChanged;
-        LocationChanged += (_, _) => CloseTransientStageOverlays();
-        SizeChanged += (_, _) => CloseTransientStageOverlays();
+        LocationChanged += (_, _) => { CloseTransientStageOverlays(includeDownloads: false); ReanchorDownloadsPopup(force: true); };
+        SizeChanged += (_, _) => { CloseTransientStageOverlays(includeDownloads: false); ReanchorDownloadsPopup(force: true); };
         Deactivated += (_, _) => CloseTransientStageOverlays();
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
@@ -247,18 +249,19 @@ public partial class MainWindow : Window
 
     private void MainWindow_StateChanged(object? sender, EventArgs e)
     {
-        CloseTransientStageOverlays();
+        CloseTransientStageOverlays(includeDownloads: WindowState == WindowState.Minimized);
+        ReanchorDownloadsPopup(force: true);
         ApplyMaximizePadding();
         var glyph = WindowState == WindowState.Maximized ? "\uE923" : "\uE922";
         MaxRestoreBtn.Content = glyph;
         TabStripMaxRestoreBtn.Content = glyph;
     }
 
-    private void CloseTransientStageOverlays()
+    private void CloseTransientStageOverlays(bool includeDownloads = true)
     {
         if (DragGhostPopup.IsOpen)
             DragGhostPopup.IsOpen = false;
-        if (DownloadsPopup.IsOpen && !_downloadDragActive)
+        if (includeDownloads && DownloadsPopup.IsOpen && !_downloadDragActive)
             DownloadsPopup.IsOpen = false;
         if (ShieldPopup.IsOpen)
             ShieldPopup.IsOpen = false;
@@ -2008,6 +2011,40 @@ public partial class MainWindow : Window
             : $"0 active · {_popupDownloads.Count} recent";
     }
 
+    private Rect _downloadsAnchorBounds;
+
+    private CustomPopupPlacement[] PlaceDownloadsPopup(Size popup, Size target, Point offset)
+    {
+        if (DownloadsPopup.PlacementTarget is not FrameworkElement anchor) return [];
+        var origin = anchor.PointToScreen(new Point());
+        var browser = new Rect(PointToScreen(new Point()), PointToScreen(new Point(ActualWidth, ActualHeight)));
+        browser.Intersect(Win32WindowHelper.GetMonitorWorkAreaPixels(this));
+        if (browser.IsEmpty) return [];
+        double scale = PresentationSource.FromVisual(anchor)?.CompositionTarget?.TransformToDevice.M22 ?? 1;
+        double gap = 6 * scale, inset = 8 * scale;
+        double x = Math.Clamp(target.Width - popup.Width, browser.Left + inset - origin.X, Math.Max(browser.Left + inset - origin.X, browser.Right - inset - origin.X - popup.Width));
+        double y = target.Height + gap;
+        if (origin.Y + y + popup.Height > browser.Bottom - inset) y = -popup.Height - gap;
+        y = Math.Max(browser.Top + inset - origin.Y, y);
+        return [new CustomPopupPlacement(new Point(x, y), PopupPrimaryAxis.Vertical)];
+    }
+
+    private void ReanchorDownloadsPopup(bool force = false)
+    {
+        if (!DownloadsPopup.IsOpen || _downloadDragActive || !IsLoaded) return;
+        var anchor = DownloadsBtn.IsVisible ? DownloadsBtn : MoreMenuBtn;
+        if (!anchor.IsVisible) { DownloadsPopup.IsOpen = false; return; }
+        var bounds = new Rect(anchor.PointToScreen(new Point()), anchor.PointToScreen(new Point(anchor.ActualWidth, anchor.ActualHeight)));
+        if (!force && DownloadsPopup.PlacementTarget == anchor && bounds == _downloadsAnchorBounds) return;
+        _downloadsAnchorBounds = bounds;
+        DownloadsPopup.PlacementTarget = anchor;
+        DownloadsPopupCard.Width = Math.Clamp(ActualWidth - 32, 280, 380);
+        DownloadsPopupScroll.MaxHeight = Math.Max(80, Math.Min(320, ActualHeight * 0.6 - 110));
+        // WPF Popup does not track movement of its owner HWND automatically.
+        DownloadsPopup.HorizontalOffset = 0.01;
+        DownloadsPopup.HorizontalOffset = 0;
+    }
+
     private void OpenDownloadsPopup()
     {
         DownloadsPopupCard.Width = Math.Clamp(ActualWidth - 32, 280, 380);
@@ -2017,6 +2054,7 @@ public partial class MainWindow : Window
         SyncDownloadsPopupList();
         UpdateDownloadsToolbarIndicator();
         DownloadsPopup.IsOpen = true;
+        ReanchorDownloadsPopup(force: true);
         if (DownloadsPopup.Child is UIElement card)
             AnimationHelper.AnimateEntrance(card, fromY: -5, fromScale: 0.98, ms: 145);
     }
@@ -2040,6 +2078,12 @@ public partial class MainWindow : Window
     }
 
     private void DownloadRow_DragStarted(object sender, RoutedEventArgs e)
+    {
+        // The native loop now owns a stable main-window source; release the visual HWND.
+        DownloadsPopup.IsOpen = false;
+    }
+
+    private void DownloadRow_DragPreparing(object sender, RoutedEventArgs e)
     {
         _downloadDragActive = true;
         DownloadsPopup.StaysOpen = true;
@@ -2081,9 +2125,7 @@ public partial class MainWindow : Window
 
         var versionLabel = string.IsNullOrWhiteSpace(release.LatestVersion) ? "new version" : release.LatestVersion;
         UpdateBannerText.Text = $"Xer {versionLabel} is available (current v{AppUpdateService.CurrentVersion}).";
-        UpdateBannerActionBtn.Content = AppUpdateService.FindInstalledSetupPath() != null
-            ? $"Install {versionLabel}"
-            : "Open Release";
+        UpdateBannerActionBtn.Content = "Update";
 
         if (UpdateAvailableBar.Visibility != Visibility.Visible)
         {
@@ -2092,10 +2134,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void UpdateBannerInstall_Click(object sender, RoutedEventArgs e)
+    private async void UpdateBannerInstall_Click(object sender, RoutedEventArgs e)
     {
         if (_app.AvailableUpdate != null)
-            AppUpdateService.LaunchReleaseUpdate(this, _app, _app.AvailableUpdate, url => OpenNewTab(url, switchToTab: true));
+            await AppUpdateService.LaunchReleaseUpdateAsync(this, _app, _app.AvailableUpdate, status =>
+            {
+                UpdateBannerActionBtn.Content = status;
+                UpdateBannerActionBtn.IsEnabled = status == "Update";
+            });
     }
 
     private void UpdateBannerDismiss_Click(object sender, RoutedEventArgs e)
