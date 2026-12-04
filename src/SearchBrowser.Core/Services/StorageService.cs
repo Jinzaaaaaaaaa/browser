@@ -492,17 +492,23 @@ public sealed class StorageService
 
     public List<HistoryEntry> LoadHistory()
     {
+        HistoryLoadFailed = false;
         var list = LoadJson<List<HistoryEntry>>(HistoryPath) ?? [];
         return list.OrderByDescending(h => h.VisitedUtc).Take(5000).ToList();
     }
 
     public void SaveHistory(IEnumerable<HistoryEntry> entries)
+        => TrySaveHistory(entries);
+
+    public bool HistoryLoadFailed { get; private set; }
+
+    public bool TrySaveHistory(IEnumerable<HistoryEntry> entries)
     {
         var trimmed = entries
             .OrderByDescending(h => h.VisitedUtc)
             .Take(5000)
             .ToList();
-        SaveJsonAtomic(HistoryPath, trimmed);
+        return SaveJsonAtomic(HistoryPath, trimmed);
     }
 
     public List<BookmarkItem> LoadBookmarks()
@@ -676,6 +682,7 @@ public sealed class StorageService
         catch (Exception ex)
         {
             LogError($"LoadJson({Path.GetFileName(path)})", ex);
+            if (string.Equals(path, HistoryPath, StringComparison.OrdinalIgnoreCase)) HistoryLoadFailed = true;
             return default;
         }
     }

@@ -11,8 +11,8 @@
 
     <ApplicationTitle>Xer</ApplicationTitle>
     <ApplicationId>com.xer.browser</ApplicationId>
-    <ApplicationDisplayVersion>1.4.7</ApplicationDisplayVersion>
-    <ApplicationVersion>147</ApplicationVersion>
+    <ApplicationDisplayVersion>1.4.9</ApplicationDisplayVersion>
+    <ApplicationVersion>149</ApplicationVersion>
     <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <AndroidSdkDirectory Condition="'$(AndroidSdkDirectory)' == '' and Exists('$(LOCALAPPDATA)\Android\Sdk')">$(LOCALAPPDATA)\Android\Sdk</AndroidSdkDirectory>
@@ -38,6 +38,11 @@
     <MauiAsset Include="..\..\Data\FilterLists\brave-resources.json"
                LogicalName="AdBlock/FilterLists/brave-resources.json"
                Condition="Exists('..\..\Data\FilterLists\brave-resources.json')" />
+    <MauiIcon Include="Resources\AppIcon\appicon.svg"
+              ForegroundFile="Resources\AppIcon\xer_foreground.png"
+              Color="#000000"
+              ForegroundScale="0.65" />
+    <MauiSplashScreen Include="Resources\AppIcon\xer_foreground.png" Color="#000000" BaseSize="128,128" />
     <MauiImage Include="..\SearchBrowser\Assets\logo.png" BaseSize="128,128" />
   </ItemGroup>
 

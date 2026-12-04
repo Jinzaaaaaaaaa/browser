@@ -48,6 +48,7 @@ public partial class App : Application
     public bool UpdateBannerDismissed { get; private set; }
 
     public event Action<bool>? ThemeChanged;
+    public event EventHandler? HistoryChanged;
     public event EventHandler<AppUpdateService.ReleaseCheckResult>? UpdateAvailable;
     public event EventHandler? UpdateBannerDismissalChanged;
 
@@ -388,18 +389,10 @@ public partial class App : Application
         ThemeChanged?.Invoke(isDark);
     }
 
-    public void RecordHistory(string url, string title, string spaceId)
+    public string? RecordHistory(string url, string title, string spaceId)
     {
-        if (string.IsNullOrWhiteSpace(url) || url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
-            return;
-
-        if (History.Count > 0 &&
-            string.Equals(History[0].Url, url, StringComparison.OrdinalIgnoreCase) &&
-            (DateTime.UtcNow - History[0].VisitedUtc).TotalSeconds < 10)
-        {
-            History[0].Title = string.IsNullOrWhiteSpace(title) ? History[0].Title : title;
-            return;
-        }
+        if (Storage.HistoryLoadFailed || string.IsNullOrWhiteSpace(url) || url.StartsWith("search://", StringComparison.OrdinalIgnoreCase))
+            return null;
 
         History.Insert(0, new HistoryEntry
         {
@@ -413,10 +406,52 @@ public partial class App : Application
             History.RemoveRange(5000, History.Count - 5000);
 
         QueueSaveHistory();
+        return History[0].Id;
+    }
+
+    public void UpdateHistoryTitle(string? id, string url, string title)
+    {
+        if (id == null || string.IsNullOrWhiteSpace(title)) return;
+        var entry = History.FirstOrDefault(h => h.Id == id && h.Url == url);
+        if (entry == null || entry.Title == title) return;
+        entry.Title = title;
+        QueueSaveHistory();
+    }
+
+    public bool RemoveHistoryVisit(string id)
+    {
+        if (Storage.HistoryLoadFailed) throw new IOException("History storage must be recovered before deletion.");
+        int index = History.FindIndex(h => string.Equals(h.Id, id, StringComparison.Ordinal));
+        if (index < 0) return false;
+        History.RemoveAt(index);
+        PersistHistoryDeletion();
+        return true;
+    }
+
+    public bool RetryHistoryLoad()
+    {
+        if (!Storage.HistoryLoadFailed) return true;
+        var loaded = Storage.LoadHistory();
+        if (Storage.HistoryLoadFailed) return false;
+        History = loaded;
+        HistoryChanged?.Invoke(this, EventArgs.Empty);
+        return true;
+    }
+
+    public int RemoveHistoryUrl(string url)
+        => RemoveHistoryVisits(h => string.Equals(h.Url, url, StringComparison.OrdinalIgnoreCase));
+
+    public int RemoveHistoryVisits(Predicate<HistoryEntry> match)
+    {
+        if (Storage.HistoryLoadFailed) throw new IOException("History storage must be recovered before deletion.");
+        int count = History.RemoveAll(match);
+        if (count > 0) PersistHistoryDeletion();
+        return count;
     }
 
     public void ClearHistoryRange(TimeSpan? range)
     {
+        if (Storage.HistoryLoadFailed) throw new IOException("History storage must be recovered before deletion.");
         if (range == null)
         {
             History.Clear();
@@ -424,13 +459,21 @@ public partial class App : Application
         else
         {
             var cutoff = DateTime.UtcNow - range.Value;
-            History.RemoveAll(h => h.VisitedUtc >= cutoff);
+            History.RemoveAll(h => DesktopHistoryPolicy.KnownUtc(h.VisitedUtc) is { } utc && utc >= cutoff);
         }
+        PersistHistoryDeletion();
+    }
+
+    private void PersistHistoryDeletion()
+    {
         _historyDebounceCts?.Cancel();
         Interlocked.Increment(ref _historySaveGeneration);
         Volatile.Write(ref _pendingHistorySnapshot, null);
+        bool saved;
         lock (_asyncSaveIoLock)
-            Storage.SaveHistory(History);
+            saved = Storage.TrySaveHistory(History);
+        HistoryChanged?.Invoke(this, EventArgs.Empty);
+        if (!saved) throw new IOException("History deletion could not be saved.");
     }
 
     public bool SaveBookmarks()
@@ -458,6 +501,7 @@ public partial class App : Application
             .Select(d => new DownloadItem
             {
                 Id = d.Id,
+                FailureReason = d.FailureReason,
                 FileName = d.FileName,
                 FullPath = d.FullPath,
                 Url = d.Url,
@@ -481,13 +525,12 @@ public partial class App : Application
             try
             {
                 await Task.Delay(500, token);
-                var toSave = Interlocked.Exchange(ref _pendingDownloadsSnapshot, null);
-                if (toSave != null)
+                lock (_asyncSaveIoLock)
                 {
-                    lock (_asyncSaveIoLock)
+                    if (generation == Volatile.Read(ref _downloadsSaveGeneration))
                     {
-                        if (generation == Volatile.Read(ref _downloadsSaveGeneration))
-                            Storage.SaveDownloads(toSave);
+                        Storage.SaveDownloads(snapshot);
+                        Interlocked.CompareExchange(ref _pendingDownloadsSnapshot, null, snapshot);
                     }
                 }
             }
@@ -504,13 +547,15 @@ public partial class App : Application
 
     public void QueueSaveHistory()
     {
-        if (Storage == null)
+        HistoryChanged?.Invoke(this, EventArgs.Empty);
+        if (Storage == null || Storage.HistoryLoadFailed)
             return;
 
         var snapshot = History
             .Take(5000)
             .Select(h => new HistoryEntry
             {
+                Id = h.Id,
                 Url = h.Url,
                 Title = h.Title,
                 VisitedUtc = h.VisitedUtc,
@@ -531,13 +576,12 @@ public partial class App : Application
             try
             {
                 await Task.Delay(1500, token);
-                var toSave = Interlocked.Exchange(ref _pendingHistorySnapshot, null);
-                if (toSave != null)
+                lock (_asyncSaveIoLock)
                 {
-                    lock (_asyncSaveIoLock)
+                    if (generation == Volatile.Read(ref _historySaveGeneration))
                     {
-                        if (generation == Volatile.Read(ref _historySaveGeneration))
-                            Storage.SaveHistory(toSave);
+                        Storage.SaveHistory(snapshot);
+                        Interlocked.CompareExchange(ref _pendingHistorySnapshot, null, snapshot);
                     }
                 }
             }

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<ResourceDictionary xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+                    x:Class="Xer.Mobile.Themes.LightTheme">
+    <!-- Xer Desktop AAA Monochrome Light Palette -->
+    <Color x:Key="BgCanvasColor">#FFFFFF</Color>
+    <Color x:Key="BgSidebarColor">#F5F5F5</Color>
+    <Color x:Key="BgCardColor">#FFFFFF</Color>
+    <Color x:Key="BgElevatedColor">#E5E5E5</Color>
+    <Color x:Key="BgHoverColor">#D4D4D4</Color>
+    <Color x:Key="BgActiveTabColor">#FFFFFF</Color>
+    <Color x:Key="BgChromeHoverColor">#E5E5E5</Color>
+    <Color x:Key="BgOmniboxColor">#FFFFFF</Color>
+    <Color x:Key="BgOmniboxHoverColor">#FAFAFA</Color>
+    <Color x:Key="BgOmniboxFocusColor">#FFFFFF</Color>
+
+    <Color x:Key="BorderHairlineColor">#E5E5E5</Color>
+    <Color x:Key="BorderStrongColor">#D4D4D4</Color>
+    <Color x:Key="TabActiveBorderColor">#D4D4D4</Color>
+    <Color x:Key="OmniboxBorderColor">#E5E5E5</Color>
+    <Color x:Key="OmniboxFocusBorderColor">#171717</Color>
+
+    <Color x:Key="TextPrimaryColor">#0A0A0A</Color>
+    <Color x:Key="TextSecondaryColor">#404040</Color>
+    <Color x:Key="TextMutedColor">#737373</Color>
+
+    <Color x:Key="AccentColor">#171717</Color>
+    <Color x:Key="FocusRingColor">#171717</Color>
+    <Color x:Key="PrimaryActionBgColor">#171717</Color>
+    <Color x:Key="PrimaryActionTextColor">#FFFFFF</Color>
+    <Color x:Key="AccentFillColor">#171717</Color>
+    <Color x:Key="AccentFillHoverColor">#262626</Color>
+    <Color x:Key="AccentSoftColor">#1A171717</Color>
+
+    <Color x:Key="BadgeGreenColor">#198639</Color>
+    <Color x:Key="BadgeGreenSoftColor">#18198639</Color>
+    <Color x:Key="WarningColor">#9A6700</Color>
+    <Color x:Key="WarningSoftColor">#189A6700</Color>
+    <Color x:Key="DangerColor">#BA1A1A</Color>
+    <Color x:Key="DangerSoftColor">#18BA1A1A</Color>
+    <Color x:Key="PrivateBgColor">#F5F5F5</Color>
+    <Color x:Key="PrivateBorderColor">#A3A3A3</Color>
+    <Color x:Key="PrivateTextColor">#171717</Color>
+
+    <Color x:Key="SwitchTrackOffColor">#D4D4D4</Color>
+    <Color x:Key="SwitchThumbColor">#FFFFFF</Color>
+    <Color x:Key="SwitchTrackOnColor">#171717</Color>
+    <Color x:Key="SwitchThumbOnColor">#FFFFFF</Color>
+    <Color x:Key="ModalBackdropColor">#99000000</Color>
+
+    <SolidColorBrush x:Key="BgCanvasBrush" Color="{StaticResource BgCanvasColor}" />
+    <SolidColorBrush x:Key="BgSidebarBrush" Color="{StaticResource BgSidebarColor}" />
+    <SolidColorBrush x:Key="BgCardBrush" Color="{StaticResource BgCardColor}" />
+    <SolidColorBrush x:Key="BgElevatedBrush" Color="{StaticResource BgElevatedColor}" />
+    <SolidColorBrush x:Key="BgHoverBrush" Color="{StaticResource BgHoverColor}" />
+    <SolidColorBrush x:Key="BgActiveTabBrush" Color="{StaticResource BgActiveTabColor}" />
+    <SolidColorBrush x:Key="BgOmniboxBrush" Color="{StaticResource BgOmniboxColor}" />
+    <SolidColorBrush x:Key="BorderHairlineBrush" Color="{StaticResource BorderHairlineColor}" />
+    <SolidColorBrush x:Key="BorderStrongBrush" Color="{StaticResource BorderStrongColor}" />
+    <SolidColorBrush x:Key="TextPrimaryBrush" Color="{StaticResource TextPrimaryColor}" />
+    <SolidColorBrush x:Key="TextSecondaryBrush" Color="{StaticResource TextSecondaryColor}" />
+    <SolidColorBrush x:Key="TextMutedBrush" Color="{StaticResource TextMutedColor}" />
+    <SolidColorBrush x:Key="FocusRingBrush" Color="{StaticResource FocusRingColor}" />
+    <SolidColorBrush x:Key="PrimaryActionBgBrush" Color="{StaticResource PrimaryActionBgColor}" />
+    <SolidColorBrush x:Key="PrimaryActionTextBrush" Color="{StaticResource PrimaryActionTextColor}" />
+    <SolidColorBrush x:Key="BadgeGreenBrush" Color="{StaticResource BadgeGreenColor}" />
+    <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}" />
+</ResourceDictionary>

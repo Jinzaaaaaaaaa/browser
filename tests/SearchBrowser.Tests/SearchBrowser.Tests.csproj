@@ -15,6 +15,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\..\src\Xer.Mobile\Services\AndroidReleaseCatalog.cs" Link="Mobile\AndroidReleaseCatalog.cs" />
+    <Compile Include="..\..\src\Xer.Mobile\Services\SessionPrivacySnapshot.cs" Link="Mobile\SessionPrivacySnapshot.cs" />
+    <Compile Include="..\..\src\Xer.Mobile\Services\MobileBrowsingPolicies.cs" Link="Mobile\MobileBrowsingPolicies.cs" />
+    <Compile Include="..\..\src\Xer.Mobile\Services\MobileHistoryRepository.cs" Link="Mobile\MobileHistoryRepository.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">

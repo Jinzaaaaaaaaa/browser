@@ -121,14 +121,19 @@ public partial class MainWindow : Window
             if (_activeTab?.Id == tab.Id)
                 UpdateActiveTabChrome();
         });
-        pane.NavigationSucceeded += (_, _) => Dispatcher.BeginInvoke(() =>
+        string? recordedVisitId = null;
+        pane.DocumentTitleUpdated += (_, _) =>
+        {
+            if (!_isPrivate) _app.UpdateHistoryTitle(recordedVisitId, tab.Url, tab.Title);
+        };
+        pane.NavigationSucceeded += (_, _) =>
         {
             if (!_isPrivate)
             {
-                _app.RecordHistory(tab.Url, tab.Title, _activeSpace.Id);
+                recordedVisitId = _app.RecordHistory(tab.Url, tab.Title, space.Id);
                 SaveSessionQuietly();
             }
-        });
+        };
 
         _panesByTabId[tab.Id] = pane;
         TabStageGrid.Children.Add(pane);
@@ -1160,10 +1165,15 @@ public partial class MainWindow : Window
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => UpdateTopBarPill(animate: false));
     }
 
-    public void UpdateTopBarPill(bool animate = true)
+    public void UpdateTopBarPill(bool animate = true) => UpdateTopBarPill(animate, isRetry: false);
+
+    private void UpdateTopBarPill(bool animate, bool isRetry)
     {
-        if (_activeTab == null || TopBarTabsList == null || TopBarGlidingPill == null || TopBarTabsContainer == null)
+        if (_isClosing || _activeTab == null || TopBarTabsList == null || TopBarGlidingPill == null || TopBarTabsContainer == null)
             return;
+
+        if (!isRetry)
+            _topBarPillRetryCount = 0;
 
         bool isTopBar = _app.Settings.LayoutMode == BrowserLayoutMode.TopBar && !_isFullscreen;
         if (!isTopBar)
@@ -1178,17 +1188,28 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!IsVisible || WindowState == WindowState.Minimized || TopBarModeStrip.Visibility != Visibility.Visible)
+            return;
+
         var activeAtCall = _activeTab;
         var cp = TopBarTabsList.ItemContainerGenerator.ContainerFromItem(activeAtCall) as FrameworkElement;
         if (cp == null || !cp.IsLoaded || cp.ActualWidth <= 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            if (_topBarPillRetryCount < MaxPillLayoutRetries && !_topBarPillRetryPending)
             {
-                if (_activeTab?.Id == activeAtCall.Id)
-                    UpdateTopBarPill(animate: false);
-            });
+                _topBarPillRetryCount++;
+                _topBarPillRetryPending = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    _topBarPillRetryPending = false;
+                    if (!_isClosing && _activeTab?.Id == activeAtCall.Id)
+                        UpdateTopBarPill(animate: false, isRetry: true);
+                });
+            }
             return;
         }
+
+        _topBarPillRetryCount = 0;
 
         FrameworkElement sizeElement = cp;
         Thickness childMargin = default;
@@ -1292,10 +1313,15 @@ public partial class MainWindow : Window
         }
     }
 
-    public void UpdateSidebarPill(bool animate = true)
+    public void UpdateSidebarPill(bool animate = true) => UpdateSidebarPill(animate, isRetry: false);
+
+    private void UpdateSidebarPill(bool animate, bool isRetry)
     {
-        if (_activeTab == null || RegularTabsList == null || SidebarGlidingPill == null || SidebarTabsContainer == null)
+        if (_isClosing || _activeTab == null || RegularTabsList == null || SidebarGlidingPill == null || SidebarTabsContainer == null)
             return;
+
+        if (!isRetry)
+            _sidebarPillRetryCount = 0;
 
         bool isSidebar = _app.Settings.LayoutMode == BrowserLayoutMode.Sidebar && !_isFullscreen && !_app.Settings.SidebarCollapsed;
         if (!isSidebar)
@@ -1310,17 +1336,28 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!IsVisible || WindowState == WindowState.Minimized || SidebarPanel.Visibility != Visibility.Visible)
+            return;
+
         var activeAtCall = _activeTab;
         var cp = RegularTabsList.ItemContainerGenerator.ContainerFromItem(activeAtCall) as FrameworkElement;
         if (cp == null || !cp.IsLoaded || cp.ActualHeight <= 0)
         {
-            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            if (_sidebarPillRetryCount < MaxPillLayoutRetries && !_sidebarPillRetryPending)
             {
-                if (_activeTab?.Id == activeAtCall.Id)
-                    UpdateSidebarPill(animate: false);
-            });
+                _sidebarPillRetryCount++;
+                _sidebarPillRetryPending = true;
+                Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+                {
+                    _sidebarPillRetryPending = false;
+                    if (!_isClosing && _activeTab?.Id == activeAtCall.Id)
+                        UpdateSidebarPill(animate: false, isRetry: true);
+                });
+            }
             return;
         }
+
+        _sidebarPillRetryCount = 0;
 
         FrameworkElement sizeElement = cp;
         Thickness childMargin = default;
@@ -1932,6 +1969,7 @@ public partial class MainWindow : Window
 
     private void OpenSettings(string section)
     {
+        if (section is "History" or "Downloads") { OpenManagementView(section); return; }
         var win = new SettingsHistoryWindow(
             _app,
             this,
@@ -1942,6 +1980,16 @@ public partial class MainWindow : Window
             _isPrivate);
 
         win.OpenUrlRequested += (_, url) => OpenNewTab(url, switchToTab: true);
+        win.ManagementViewRequested += (_, requested) =>
+        {
+            win.Close();
+            Dispatcher.BeginInvoke(() => OpenSettings(requested));
+        };
+        win.CustomizeToolbarRequested += (_, _) =>
+        {
+            win.Close();
+            Dispatcher.BeginInvoke(OpenToolbarCustomization);
+        };
         win.OpenTaskManagerRequested += (_, _) => OpenTaskManager();
         win.AutofillCredentialRequested += (_, cred) =>
         {

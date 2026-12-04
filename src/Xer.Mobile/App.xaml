@@ -5,27 +5,25 @@
              UserAppTheme="Dark">
     <Application.Resources>
         <ResourceDictionary>
-            <Color x:Key="XerBg">#0D1117</Color>
-            <Color x:Key="XerSurface">#161B22</Color>
-            <Color x:Key="XerElevated">#21262D</Color>
-            <Color x:Key="XerBorder">#30363D</Color>
-            <Color x:Key="XerText">#F0F6FC</Color>
-            <Color x:Key="XerMuted">#8B949E</Color>
-            <Color x:Key="XerAccent">#58A6FF</Color>
-            <Color x:Key="XerGreen">#3FB950</Color>
-            <Color x:Key="XerAmber">#D29922</Color>
-            <Color x:Key="XerRed">#F85149</Color>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/DarkTheme.xaml" />
+            </ResourceDictionary.MergedDictionaries>
 
             <Style TargetType="ContentPage" ApplyToDerivedTypes="True">
-                <Setter Property="BackgroundColor" Value="{StaticResource XerBg}" />
+                <Setter Property="BackgroundColor" Value="{DynamicResource BgCanvasColor}" />
             </Style>
             <Style TargetType="Label">
-                <Setter Property="TextColor" Value="{StaticResource XerText}" />
+                <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
+                <Setter Property="FontFamily" Value="sans-serif" />
             </Style>
             <Style TargetType="Entry">
-                <Setter Property="TextColor" Value="{StaticResource XerText}" />
-                <Setter Property="PlaceholderColor" Value="{StaticResource XerMuted}" />
-                <Setter Property="BackgroundColor" Value="{StaticResource XerElevated}" />
+                <Setter Property="TextColor" Value="{DynamicResource TextPrimaryColor}" />
+                <Setter Property="PlaceholderColor" Value="{DynamicResource TextMutedColor}" />
+                <Setter Property="BackgroundColor" Value="Transparent" />
+                <Setter Property="FontFamily" Value="sans-serif" />
+            </Style>
+            <Style TargetType="Button">
+                <Setter Property="FontFamily" Value="sans-serif" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>

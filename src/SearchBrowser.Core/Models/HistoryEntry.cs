@@ -8,6 +8,6 @@ public sealed class HistoryEntry
     public string Id { get; set; } = Guid.NewGuid().ToString("N");
     public string Url { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
-    public DateTime VisitedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime VisitedUtc { get; set; }
     public string SpaceId { get; set; } = string.Empty;
 }

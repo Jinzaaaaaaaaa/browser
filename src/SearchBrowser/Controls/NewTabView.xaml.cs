@@ -1,4 +1,6 @@
 using System.Windows;
+using System.IO;
+using SearchBrowser.Views;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -447,9 +449,8 @@ public partial class NewTabView : UserControl, IDisposable
         int prevIdx = HeroSuggestionsList.SelectedIndex;
         if (Application.Current is App app)
         {
-            int removed = app.History.RemoveAll(h => string.Equals(h.Url, item.TargetUrl, StringComparison.OrdinalIgnoreCase));
-            if (removed > 0)
-                app.Storage.SaveHistory(app.History);
+            try { app.RemoveHistoryUrl(item.TargetUrl); }
+            catch (IOException) { SearchDialogWindow.ShowNotice(Window.GetWindow(this), "History", "History deletion could not be saved. Retry from History."); }
         }
         else if (_history is List<HistoryEntry> list)
         {

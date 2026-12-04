@@ -10,14 +10,17 @@ public partial class App : Application
     {
         InitializeComponent();
         BrowserState = browserState;
+        XerThemeManager.ApplyTheme("Dark");
     }
 
     protected override Window CreateWindow(IActivationState? activationState)
     {
-        return new Window(new NavigationPage(new MainPage(BrowserState))
+        var navPage = new NavigationPage(new MainPage(BrowserState))
         {
-            BarBackgroundColor = Color.FromArgb("#161B22"),
-            BarTextColor = Color.FromArgb("#F0F6FC")
-        });
+            BackgroundColor = XerThemeManager.GetColor("BgCanvasColor", "#000000"),
+            BarBackgroundColor = XerThemeManager.GetColor("BgSidebarColor", "#0A0A0A"),
+            BarTextColor = XerThemeManager.GetColor("TextPrimaryColor", "#FAFAFA")
+        };
+        return new Window(navPage);
     }
 }

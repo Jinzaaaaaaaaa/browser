@@ -27,6 +27,8 @@ public static class ShieldScriptletService
                 const host = (location.hostname || '').toLowerCase().replace(/^www\./, '');
                 if (!host || allowlist.some(d => host === d || host.endsWith('.' + d))) {
                     window.__searchShieldActive = false;
+                    if (window.__searchYtShieldInterval) { clearInterval(window.__searchYtShieldInterval); window.__searchYtShieldInterval = 0; }
+                    if (window.__searchFbShieldObserver) { try { window.__searchFbShieldObserver.disconnect(); } catch {} window.__searchFbShieldObserver = null; }
                     return;
                 }
                 window.__searchShieldActive = true;
@@ -131,118 +133,121 @@ public static class ShieldScriptletService
                         } catch {}
                     }
 
-                    hookYtGlobal('ytInitialPlayerResponse');
-                    hookYtGlobal('ytInitialData');
+                    if (!window.__searchYtHooksInstalled) {
+                        window.__searchYtHooksInstalled = true;
+                        hookYtGlobal('ytInitialPlayerResponse');
+                        hookYtGlobal('ytInitialData');
 
-                    const origJsonParse = JSON.parse;
-                    const isPlayerApiUrl = url => typeof url === 'string' &&
-                        (url.indexOf('/youtubei/v1/player') !== -1 ||
-                         url.indexOf('/youtubei/v1/get_watch') !== -1);
-                    const prunePlayerResponseText = raw => {
-                        if (typeof raw !== 'string' || raw.length < 40) return raw;
-                        try {
-                            const obj = origJsonParse.call(JSON, raw);
-                            if (obj && typeof obj === 'object') {
-                                pruneYouTubeObj(obj, 0);
-                                return JSON.stringify(obj);
-                            }
-                        } catch {}
-                        return raw;
-                    };
-                    JSON.parse = function (text) {
-                        const parsed = origJsonParse.apply(this, arguments);
-                        if (typeof text === 'string' && text.length > 40 && (
-                            text.indexOf('adPlacements') !== -1 ||
-                            text.indexOf('playerAds') !== -1 ||
-                            text.indexOf('adSlots') !== -1 ||
-                            text.indexOf('adSlotRenderer') !== -1 ||
-                            text.indexOf('promotedSparkles') !== -1 ||
-                            text.indexOf('actionCompanionAdRenderer') !== -1 ||
-                            text.indexOf('enforcementMessageViewModel') !== -1)) {
-                            pruneYouTubeObj(parsed, 0);
-                        }
-                        return parsed;
-                    };
-
-                    if (typeof Response !== 'undefined' && Response.prototype) {
-                        if (Response.prototype.json) {
-                            const origRespJson = Response.prototype.json;
-                            Response.prototype.json = function () {
-                                const shouldInspect = isPlayerApiUrl(this.url || '');
-                                return origRespJson.apply(this, arguments).then(data => {
-                                    if (shouldInspect || (data && typeof data === 'object' && (
-                                        'adPlacements' in data ||
-                                        'playerAds' in data ||
-                                        'adSlots' in data ||
-                                        'contents' in data ||
-                                        'onResponseReceivedActions' in data))) {
-                                        pruneYouTubeObj(data, 0);
-                                    }
-                                    return data;
-                                });
-                            };
-                        }
-                        if (Response.prototype.text) {
-                            const origRespText = Response.prototype.text;
-                            Response.prototype.text = function () {
-                                const shouldInspect = isPlayerApiUrl(this.url || '');
-                                return origRespText.apply(this, arguments).then(raw => {
-                                    return shouldInspect ? prunePlayerResponseText(raw) : raw;
-                                });
-                            };
-                        }
-                    }
-
-                    if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
-                        const origXhrOpen = XMLHttpRequest.prototype.open;
-                        const origRespTextDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
-                        const origRespDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
-                        XMLHttpRequest.prototype.open = function (method, url) {
-                            try { this.__searchXhrUrl = typeof url === 'string' ? url : String(url || ''); } catch {}
-                            return origXhrOpen.apply(this, arguments);
-                        };
-                        const isPlayerXhr = (xhr) => {
-                            const u = xhr && xhr.__searchXhrUrl;
-                            return isPlayerApiUrl(u);
-                        };
-                        if (origRespTextDesc && origRespTextDesc.get) {
-                            Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
-                                configurable: true,
-                                get() {
-                                    const raw = origRespTextDesc.get.call(this);
-                                    if (this.readyState !== 4 || !isPlayerXhr(this))
-                                        return raw;
-                                    return prunePlayerResponseText(raw);
+                        const origJsonParse = JSON.parse;
+                        const isPlayerApiUrl = url => typeof url === 'string' &&
+                            (url.indexOf('/youtubei/v1/player') !== -1 ||
+                             url.indexOf('/youtubei/v1/get_watch') !== -1);
+                        const prunePlayerResponseText = raw => {
+                            if (typeof raw !== 'string' || raw.length < 40) return raw;
+                            try {
+                                const obj = origJsonParse.call(JSON, raw);
+                                if (obj && typeof obj === 'object') {
+                                    pruneYouTubeObj(obj, 0);
+                                    return JSON.stringify(obj);
                                 }
-                            });
+                            } catch {}
+                            return raw;
+                        };
+                        JSON.parse = function (text) {
+                            const parsed = origJsonParse.apply(this, arguments);
+                            if (typeof text === 'string' && text.length > 40 && (
+                                text.indexOf('adPlacements') !== -1 ||
+                                text.indexOf('playerAds') !== -1 ||
+                                text.indexOf('adSlots') !== -1 ||
+                                text.indexOf('adSlotRenderer') !== -1 ||
+                                text.indexOf('promotedSparkles') !== -1 ||
+                                text.indexOf('actionCompanionAdRenderer') !== -1 ||
+                                text.indexOf('enforcementMessageViewModel') !== -1)) {
+                                pruneYouTubeObj(parsed, 0);
+                            }
+                            return parsed;
+                        };
+
+                        if (typeof Response !== 'undefined' && Response.prototype) {
+                            if (Response.prototype.json) {
+                                const origRespJson = Response.prototype.json;
+                                Response.prototype.json = function () {
+                                    const shouldInspect = isPlayerApiUrl(this.url || '');
+                                    return origRespJson.apply(this, arguments).then(data => {
+                                        if (shouldInspect || (data && typeof data === 'object' && (
+                                            'adPlacements' in data ||
+                                            'playerAds' in data ||
+                                            'adSlots' in data ||
+                                            'contents' in data ||
+                                            'onResponseReceivedActions' in data))) {
+                                            pruneYouTubeObj(data, 0);
+                                        }
+                                        return data;
+                                    });
+                                };
+                            }
+                            if (Response.prototype.text) {
+                                const origRespText = Response.prototype.text;
+                                Response.prototype.text = function () {
+                                    const shouldInspect = isPlayerApiUrl(this.url || '');
+                                    return origRespText.apply(this, arguments).then(raw => {
+                                        return shouldInspect ? prunePlayerResponseText(raw) : raw;
+                                    });
+                                };
+                            }
                         }
-                        if (origRespDesc && origRespDesc.get) {
-                            Object.defineProperty(XMLHttpRequest.prototype, 'response', {
-                                configurable: true,
-                                get() {
-                                    const raw = origRespDesc.get.call(this);
-                                    if (this.readyState !== 4 || !isPlayerXhr(this))
-                                        return raw;
-                                    if (typeof raw === 'string') {
+
+                        if (typeof XMLHttpRequest !== 'undefined' && XMLHttpRequest.prototype) {
+                            const origXhrOpen = XMLHttpRequest.prototype.open;
+                            const origRespTextDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
+                            const origRespDesc = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
+                            XMLHttpRequest.prototype.open = function (method, url) {
+                                try { this.__searchXhrUrl = typeof url === 'string' ? url : String(url || ''); } catch {}
+                                return origXhrOpen.apply(this, arguments);
+                            };
+                            const isPlayerXhr = (xhr) => {
+                                const u = xhr && xhr.__searchXhrUrl;
+                                return isPlayerApiUrl(u);
+                            };
+                            if (origRespTextDesc && origRespTextDesc.get) {
+                                Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
+                                    configurable: true,
+                                    get() {
+                                        const raw = origRespTextDesc.get.call(this);
+                                        if (this.readyState !== 4 || !isPlayerXhr(this))
+                                            return raw;
                                         return prunePlayerResponseText(raw);
-                                    } else if (raw && typeof raw === 'object' && !(raw instanceof ArrayBuffer) && !(typeof Blob !== 'undefined' && raw instanceof Blob)) {
-                                        try { pruneYouTubeObj(raw, 0); } catch {}
                                     }
-                                    return raw;
-                                }
-                            });
-                        }
-                    }
-
-                    try {
-                        const origPromiseThen = Promise.prototype.then;
-                        Promise.prototype.then = function (onFulfilled, onRejected) {
-                            if (typeof onFulfilled === 'function' && onFulfilled.toString().indexOf('onAbnormalityDetected') !== -1) {
-                                onFulfilled = function () {};
+                                });
                             }
-                            return origPromiseThen.call(this, onFulfilled, onRejected);
-                        };
-                    } catch {}
+                            if (origRespDesc && origRespDesc.get) {
+                                Object.defineProperty(XMLHttpRequest.prototype, 'response', {
+                                    configurable: true,
+                                    get() {
+                                        const raw = origRespDesc.get.call(this);
+                                        if (this.readyState !== 4 || !isPlayerXhr(this))
+                                            return raw;
+                                        if (typeof raw === 'string') {
+                                            return prunePlayerResponseText(raw);
+                                        } else if (raw && typeof raw === 'object' && !(raw instanceof ArrayBuffer) && !(typeof Blob !== 'undefined' && raw instanceof Blob)) {
+                                            try { pruneYouTubeObj(raw, 0); } catch {}
+                                        }
+                                        return raw;
+                                    }
+                                });
+                            }
+                        }
+
+                        try {
+                            const origPromiseThen = Promise.prototype.then;
+                            Promise.prototype.then = function (onFulfilled, onRejected) {
+                                if (typeof onFulfilled === 'function' && onFulfilled.toString().indexOf('onAbnormalityDetected') !== -1) {
+                                    onFulfilled = function () {};
+                                }
+                                return origPromiseThen.call(this, onFulfilled, onRejected);
+                            };
+                        } catch {}
+                    }
 
                     injectCss('__search_yt_shield', `
                         ytd-ad-slot-renderer,
@@ -269,8 +274,13 @@ public static class ShieldScriptletService
                         }
                     `);
 
-                    setInterval(() => {
-                        if (!window.__searchShieldActive) return;
+                    if (window.__searchYtShieldInterval) clearInterval(window.__searchYtShieldInterval);
+                    window.__searchYtShieldInterval = setInterval(() => {
+                        if (!window.__searchShieldActive) {
+                            clearInterval(window.__searchYtShieldInterval);
+                            window.__searchYtShieldInterval = 0;
+                            return;
+                        }
 
                         const enforcement = document.querySelector('tp-yt-paper-dialog ytd-enforcement-message-view-model');
                         if (enforcement) {
@@ -356,8 +366,14 @@ public static class ShieldScriptletService
 
                     const attachFb = () => {
                         hideSponsored();
+                        if (window.__searchFbShieldObserver) {
+                            try { window.__searchFbShieldObserver.disconnect(); } catch {}
+                            window.__searchFbShieldObserver = null;
+                        }
                         if (document.body) {
-                            new MutationObserver(scheduleHide).observe(document.body, { childList: true, subtree: true });
+                            const obs = new MutationObserver(scheduleHide);
+                            obs.observe(document.body, { childList: true, subtree: true });
+                            window.__searchFbShieldObserver = obs;
                         }
                     };
                     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', attachFb, { once: true });

@@ -68,6 +68,8 @@ public partial class SettingsHistoryWindow : Window
     public event EventHandler<VaultCredential>? AutofillCredentialRequested;
     public event EventHandler? OpenTaskManagerRequested;
     public event EventHandler? SettingsUpdated;
+    public event EventHandler<string>? ManagementViewRequested;
+    public event EventHandler? CustomizeToolbarRequested;
 
     public SettingsHistoryWindow(
         App app,
@@ -191,10 +193,10 @@ public partial class SettingsHistoryWindow : Window
         RefreshVaultList();
 
         RefreshDetectedBrowsers();
-        RefreshHistoryList(string.Empty);
 
-        DownloadsListBox.ItemsSource = _app.Downloads;
-        DownloadsEmptyText.Visibility = _app.Downloads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+
+
 
         RefreshShortcutsList();
     }
@@ -241,14 +243,19 @@ public partial class SettingsHistoryWindow : Window
         PasswordsPanel.Visibility = visibleSection == "Passwords" ? Visibility.Visible : Visibility.Collapsed;
         BookmarksPanel.Visibility = visibleSection == "Bookmarks" ? Visibility.Visible : Visibility.Collapsed;
         ImportPanel.Visibility = visibleSection == "Import" ? Visibility.Visible : Visibility.Collapsed;
-        HistoryPanel.Visibility = visibleSection == "History" ? Visibility.Visible : Visibility.Collapsed;
-        DownloadsPanel.Visibility = visibleSection == "Downloads" ? Visibility.Visible : Visibility.Collapsed;
+
+
         ShortcutsPanel.Visibility = visibleSection == "Shortcuts" ? Visibility.Visible : Visibility.Collapsed;
         SettingsSearchResultsPanel.Visibility = visibleSection == null ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void ShowSection(string section)
     {
+        if (section is "History" or "Downloads")
+        {
+            _ = Dispatcher.BeginInvoke(() => ManagementViewRequested?.Invoke(this, section));
+            return;
+        }
         _currentSection = section;
         ApplyPanelVisibility(section);
         if (!_initializing)
@@ -262,8 +269,8 @@ public partial class SettingsHistoryWindow : Window
                 "Passwords" => PasswordsPanel,
                 "Bookmarks" => BookmarksPanel,
                 "Import" => ImportPanel,
-                "History" => HistoryPanel,
-                "Downloads" => DownloadsPanel,
+
+
                 "Shortcuts" => ShortcutsPanel,
                 _ => GeneralPanel
             };
@@ -317,10 +324,6 @@ public partial class SettingsHistoryWindow : Window
         {
             RefreshBookmarksList();
         }
-        else if (section == "Downloads")
-        {
-            RefreshDownloadsStatus();
-        }
         else if (section == "Extensions" && !_initializing)
         {
             await RefreshExtensionsAsync();
@@ -330,6 +333,8 @@ public partial class SettingsHistoryWindow : Window
             await RefreshCookiesAsync();
         }
     }
+
+    private void CustomizeToolbar_Click(object sender, RoutedEventArgs e) => CustomizeToolbarRequested?.Invoke(this, EventArgs.Empty);
 
     private static void ResetNavHighlight(Button btn, bool active) =>
         ControlHints.SetIsSelected(btn, active);
@@ -936,9 +941,13 @@ public partial class SettingsHistoryWindow : Window
 
     private async void ClearBrowsingData_Click(object sender, RoutedEventArgs e)
     {
-        _app.History.Clear();
-        _app.Storage.SaveHistory(_app.History);
-        RefreshHistoryList(HistorySearchBox.Text);
+        if (!SearchDialogWindow.Confirm(this, "Clear browsing data?", "Delete all local history and the current Space’s cache and cookies?", "Clear data", isWarning: true)) return;
+        try { _app.ClearHistoryRange(null); }
+        catch (IOException)
+        {
+            SearchDialogWindow.ShowNotice(this, "History could not be cleared", "History deletion could not be saved. Retry from History. Other data has not been cleared.");
+            return;
+        }
 
         if (_clearSpaceBrowsingDataAsync != null)
             await _clearSpaceBrowsingDataAsync();
@@ -1913,85 +1922,6 @@ public partial class SettingsHistoryWindow : Window
         Bookmarks = _app.Bookmarks.ToList()
     };
 
-    // --- History & Downloads ---
-    private void HistorySearchBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        RefreshHistoryList(HistorySearchBox.Text);
-    }
-
-    private void RefreshHistoryList(string query)
-    {
-        var q = (query ?? string.Empty).Trim();
-        var filtered = string.IsNullOrEmpty(q)
-            ? _app.History.Take(300).ToList()
-            : _app.History.Where(h =>
-                h.Title.Contains(q, StringComparison.OrdinalIgnoreCase) ||
-                h.Url.Contains(q, StringComparison.OrdinalIgnoreCase)).Take(300).ToList();
-        HistoryListBox.ItemsSource = filtered;
-    }
-
-    private void ClearHistory_Click(object sender, RoutedEventArgs e)
-    {
-        _app.History.Clear();
-        _app.Storage.SaveHistory(_app.History);
-        RefreshHistoryList(string.Empty);
-    }
-
-    private void HistoryListBox_Open(object sender, MouseButtonEventArgs e)
-    {
-        if (SearchBrowser.Helpers.UiShellHelper.FindAncestor<Button>(e.OriginalSource as DependencyObject) != null)
-            return;
-
-        if (HistoryListBox.SelectedItem is HistoryEntry entry && !string.IsNullOrWhiteSpace(entry.Url))
-        {
-            OpenUrlRequested?.Invoke(this, entry.Url);
-            Close();
-        }
-    }
-
-    private void DeleteHistoryItem_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: HistoryEntry entry })
-        {
-            _app.History.Remove(entry);
-            _app.Storage.SaveHistory(_app.History);
-            RefreshHistoryList(HistorySearchBox.Text);
-            e.Handled = true;
-        }
-    }
-
-    private void PauseDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: DownloadItem item })
-            item.Pause();
-    }
-
-    private void ResumeDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: DownloadItem item })
-            item.Resume();
-    }
-
-    private void CancelDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: DownloadItem item })
-            item.Cancel();
-    }
-
-    private void OpenDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string path })
-            UiShellHelper.OpenDownloadedFileWithPrompt(this, path, _app.Storage.LogError, "OpenDownload_Click");
-    }
-
-    private void RevealDownload_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string path } && File.Exists(path))
-        {
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
-        }
-    }
-
     // --- Interactive Shortcuts Remapper ---
     private void RefreshShortcutsList()
     {
@@ -2258,50 +2188,4 @@ public partial class SettingsHistoryWindow : Window
         }
     }
 
-    // --- History Range Deletion ---
-    private void ClearHistoryHour_Click(object sender, RoutedEventArgs e)
-    {
-        _app.ClearHistoryRange(TimeSpan.FromHours(1));
-        RefreshHistoryList(HistorySearchBox.Text);
-    }
-
-    private void ClearHistory24Hours_Click(object sender, RoutedEventArgs e)
-    {
-        _app.ClearHistoryRange(TimeSpan.FromHours(24));
-        RefreshHistoryList(HistorySearchBox.Text);
-    }
-
-    private void ClearHistory7Days_Click(object sender, RoutedEventArgs e)
-    {
-        _app.ClearHistoryRange(TimeSpan.FromDays(7));
-        RefreshHistoryList(HistorySearchBox.Text);
-    }
-
-    private void ClearHistoryAllTime_Click(object sender, RoutedEventArgs e)
-    {
-        _app.ClearHistoryRange(null);
-        HistorySearchBox.Clear();
-        RefreshHistoryList(string.Empty);
-    }
-
-    // --- Downloads Status & Clear Completed ---
-    private void RefreshDownloadsStatus()
-    {
-        var completedCount = _app.Downloads.Count(d => d.IsCompleted || d.State == DownloadState.Cancelled);
-        ClearCompletedDownloadsBtn.IsEnabled = completedCount > 0;
-        DownloadsStatusText.Text = $"{_app.Downloads.Count} total download{(_app.Downloads.Count == 1 ? "" : "s")} ({completedCount} completed/cancelled)";
-        DownloadsEmptyText.Visibility = _app.Downloads.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        DownloadsListBox.ItemsSource = _app.Downloads;
-    }
-
-    private void ClearCompletedDownloads_Click(object sender, RoutedEventArgs e)
-    {
-        var toRemove = _app.Downloads.Where(d => d.IsCompleted || d.State == DownloadState.Cancelled).ToList();
-        foreach (var item in toRemove)
-        {
-            _app.Downloads.Remove(item);
-        }
-        _app.SaveDownloads();
-        RefreshDownloadsStatus();
-    }
 }

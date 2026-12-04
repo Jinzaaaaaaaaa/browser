@@ -5,6 +5,7 @@
 .superpowers/
 **/bin/
 **/obj/
+**/TestResults/
 **/target/
 *.lnk
 .vs/

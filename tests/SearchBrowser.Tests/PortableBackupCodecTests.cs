@@ -22,6 +22,35 @@ public sealed class PortableBackupCodecTests
     }
 
     [Fact]
+    public void EncodeAndDecode_DesktopMobileRoundtrip_PreservesNewTabClockSearchAndBookmarks()
+    {
+        var bundle = CreateBundle();
+        bundle.Settings.ShowNewTabClock = false;
+        bundle.Settings.SearchEngine = "Brave";
+        bundle.Settings.SearchSuggestionConsentVersion = 1;
+        bundle.Settings.EnableSearchSuggestions = true;
+        bundle.Settings.SiteSearchBangs = SearchEngineService.CreateDefaultBangs();
+        bundle.Bookmarks =
+        [
+            new BookmarkItem { Id = "bm1", Title = "Xer Repo", Url = "https://github.com/example/xer", Folder = "Bookmarks Bar" }
+        ];
+
+        var encoded = PortableBackupCodec.Encode(bundle, "desktop-mobile-roundtrip-passphrase");
+        var decoded = PortableBackupCodec.Decode(encoded, "desktop-mobile-roundtrip-passphrase");
+        PortableBackupCodec.ValidateBackupSpaces(decoded);
+        PortableBackupCodec.ValidateBackupBookmarks(decoded);
+        var normalized = StorageService.NormalizeSettings(decoded.Settings);
+
+        Assert.False(normalized.ShowNewTabClock);
+        Assert.Equal("Brave", normalized.SearchEngine);
+        Assert.Equal("Light", normalized.Theme);
+        Assert.True(normalized.EnableSearchSuggestions);
+        Assert.NotEmpty(normalized.SiteSearchBangs);
+        Assert.Single(decoded.Bookmarks!);
+        Assert.Equal("https://github.com/example/xer", decoded.Bookmarks![0].Url);
+    }
+
+    [Fact]
     public void Encode_RejectsPassphraseShorterThanTwelveCharacters()
     {
         Assert.Throws<InvalidDataException>(() => PortableBackupCodec.Encode(CreateBundle(), "short-pass"));

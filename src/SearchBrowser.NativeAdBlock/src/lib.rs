@@ -11,7 +11,7 @@ use std::{
     panic::{catch_unwind, AssertUnwindSafe},
     sync::{
         atomic::{AtomicUsize, Ordering},
-        Mutex, OnceLock,
+        Mutex, OnceLock, RwLock,
     },
 };
 
@@ -28,12 +28,12 @@ enum State {
     Failed,
 }
 
-static ENGINES: OnceLock<Mutex<HashMap<usize, State>>> = OnceLock::new();
+static ENGINES: OnceLock<RwLock<HashMap<usize, State>>> = OnceLock::new();
 static NEXT_HANDLE: AtomicUsize = AtomicUsize::new(1);
 static STRINGS: OnceLock<Mutex<HashMap<usize, CString>>> = OnceLock::new();
 
-fn engines() -> &'static Mutex<HashMap<usize, State>> {
-    ENGINES.get_or_init(|| Mutex::new(HashMap::new()))
+fn engines() -> &'static RwLock<HashMap<usize, State>> {
+    ENGINES.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
 fn guarded(action: impl FnOnce() -> i32) -> i32 {
@@ -87,7 +87,7 @@ pub extern "C" fn sb_adblock_create() -> *mut c_void {
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
             .ok()?;
         engines()
-            .lock()
+            .write()
             .ok()?
             .insert(id, State::Loading { filters: FilterSet::new(false), resources: Vec::new() });
         Some(id as *mut c_void)
@@ -118,7 +118,7 @@ pub unsafe extern "C" fn sb_adblock_add_filter_list_with_permissions(
             Ok(text) => text,
             Err(_) => return INVALID,
         };
-        let mut registry = match engines().lock() {
+        let mut registry = match engines().write() {
             Ok(registry) => registry,
             Err(_) => return INTERNAL_ERROR,
         };
@@ -170,7 +170,7 @@ pub unsafe extern "C" fn sb_adblock_set_resources(
                 return INVALID;
             }
         }
-        let mut registry = match engines().lock() {
+        let mut registry = match engines().write() {
             Ok(registry) => registry,
             Err(_) => return INTERNAL_ERROR,
         };
@@ -190,7 +190,7 @@ pub extern "C" fn sb_adblock_finish(handle: *mut c_void) -> i32 {
     guarded(|| {
         let key = handle as usize;
         let extracted = {
-            let mut registry = match engines().lock() {
+            let mut registry = match engines().write() {
                 Ok(registry) => registry,
                 Err(_) => return INTERNAL_ERROR,
             };
@@ -207,7 +207,7 @@ pub extern "C" fn sb_adblock_finish(handle: *mut c_void) -> i32 {
         if let State::Loading { filters, resources } = extracted {
             let mut engine = Engine::new_with_filter_set(filters);
             engine.use_resources(resources);
-            let mut registry = match engines().lock() {
+            let mut registry = match engines().write() {
                 Ok(registry) => registry,
                 Err(_) => return INTERNAL_ERROR,
             };
@@ -248,7 +248,7 @@ pub unsafe extern "C" fn sb_adblock_check(
             Ok(request) => request,
             Err(_) => return INVALID,
         };
-        let registry = match engines().lock() {
+        let registry = match engines().read() {
             Ok(registry) => registry,
             Err(_) => return INTERNAL_ERROR,
         };
@@ -278,23 +278,26 @@ pub unsafe extern "C" fn sb_adblock_check_json(
     method: *const c_char,
 ) -> *mut c_char {
     owned_json(|| {
+        let kind = utf8_string(request_type)?;
+        let is_document = kind.eq_ignore_ascii_case("document") || kind.eq_ignore_ascii_case("subdocument");
         let request = Request::new(
             utf8_string(request_url)?,
             utf8_string(source_url)?,
-            utf8_string(request_type)?,
+            kind,
             utf8_string(method)?,
         ).map_err(|_| INVALID)?;
-        let registry = engines().lock().map_err(|_| INTERNAL_ERROR)?;
+        let registry = engines().read().map_err(|_| INTERNAL_ERROR)?;
         match registry.get(&(handle as usize)) {
             Some(State::Ready(engine)) => {
                 let result = engine.check_network_request(&request);
+                let csp = if is_document { engine.get_csp_directives(&request) } else { None };
                 Ok(serde_json::json!({
                     "should_block": result.should_block(),
                     "exception": result.exception.is_some(),
                     "important": result.important,
                     "redirect": result.redirect,
                     "rewritten_url": result.rewritten_url,
-                    "csp": engine.get_csp_directives(&request),
+                    "csp": csp,
                 }))
             }
             Some(_) => Err(WRONG_STATE),
@@ -315,7 +318,7 @@ pub unsafe extern "C" fn sb_adblock_cosmetics_json(
         Request::new(url, url, "document", "get").map_err(|_| INVALID)?;
         let classes = dom_values(classes_json)?;
         let ids = dom_values(ids_json)?;
-        let registry = engines().lock().map_err(|_| INTERNAL_ERROR)?;
+        let registry = engines().read().map_err(|_| INTERNAL_ERROR)?;
         match registry.get(&(handle as usize)) {
             Some(State::Ready(engine)) => {
                 let resources = engine.url_cosmetic_resources(url);
@@ -354,7 +357,7 @@ pub extern "C" fn sb_adblock_free_string(value: *mut c_char) {
 pub extern "C" fn sb_adblock_destroy(handle: *mut c_void) {
     let _ = catch_unwind(|| {
         let removed = engines()
-            .lock()
+            .write()
             .ok()
             .and_then(|mut registry| registry.remove(&(handle as usize)));
         drop(removed);

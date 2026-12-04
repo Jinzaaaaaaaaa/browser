@@ -27,6 +27,17 @@ public sealed class DownloadItem : ObservableObject
     private Action? _pauseAction;
     private Action? _resumeAction;
     private Action? _cancelAction;
+    private string _failureReason = string.Empty;
+
+    public string FailureReason
+    {
+        get => _failureReason;
+        set
+        {
+            if (SetProperty(ref _failureReason, value ?? string.Empty))
+                OnPropertyChanged(nameof(ProgressLabel));
+        }
+    }
 
     public string Id
     {
@@ -161,7 +172,7 @@ public sealed class DownloadItem : ObservableObject
         DownloadState.Completed => FormatSize(TotalBytes > 0 ? TotalBytes : BytesReceived),
         DownloadState.Paused when TotalBytes > 0 => $"Paused · {FormatSize(BytesReceived)} / {FormatSize(TotalBytes)} ({ProgressPercent:0}%)",
         DownloadState.Paused => $"Paused · {FormatSize(BytesReceived)}",
-        DownloadState.Interrupted => "Interrupted",
+        DownloadState.Interrupted => string.IsNullOrWhiteSpace(FailureReason) ? "Interrupted" : $"Interrupted · {FailureReason}",
         DownloadState.Cancelled => "Cancelled",
         _ when TotalBytes > 0 => $"{FormatSize(BytesReceived)} / {FormatSize(TotalBytes)} ({ProgressPercent:0}%)",
         _ => FormatSize(BytesReceived)

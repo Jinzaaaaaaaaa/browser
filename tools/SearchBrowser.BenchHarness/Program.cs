@@ -28,6 +28,7 @@ internal static class Program
         string prefix = "phase1-memory-baseline";
         int stressOps = 520;
         double durationMinutes = 0;
+        bool hold = args.Contains("--hold", StringComparer.OrdinalIgnoreCase);
         string outputDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "outputs", "benchmarks"));
         string repoRoot = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
         foreach (var arg in args)
@@ -70,7 +71,9 @@ internal static class Program
             {
                 try
                 {
-                    if (mode.Equals("adblock", StringComparison.OrdinalIgnoreCase))
+                    if (mode.Equals("desktop-management", StringComparison.OrdinalIgnoreCase))
+                        await DesktopManagementEvaluator.RunAsync(app, outputDir, hold);
+                    else if (mode.Equals("adblock", StringComparison.OrdinalIgnoreCase))
                         await AdBlockEvaluator.RunAsync(app, repoRoot, outputDir);
                     else if (mode.Equals("compat", StringComparison.OrdinalIgnoreCase))
                         await CompatEvaluator.RunAsync(app, repoRoot, outputDir);
@@ -401,7 +404,7 @@ internal static class Program
 
         var mdPath = Path.Combine(outputDir, $"{prefix}.md");
         var md = new StringBuilder();
-        md.AppendLine($"# Phase 1 — Memory Profiling ({prefix})");
+        md.AppendLine($"# Phase 1 â€” Memory Profiling ({prefix})");
         md.AppendLine();
         md.AppendLine($"- Captured UTC: `{DateTimeOffset.UtcNow:O}`");
         md.AppendLine($"- WebView2 Runtime: `{AppUpdateService.GetWebView2RuntimeVersion()}`");

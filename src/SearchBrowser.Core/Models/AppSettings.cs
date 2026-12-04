@@ -11,6 +11,7 @@ public enum BrowserLayoutMode
 /// </summary>
 public sealed class AppSettings
 {
+    public DesktopToolbarPreferences? DesktopToolbar { get; set; }
     public BrowserLayoutMode LayoutMode { get; set; } = BrowserLayoutMode.TopBar;
     public bool SidebarCollapsed { get; set; }
     public double SidebarWidth { get; set; } = 248;

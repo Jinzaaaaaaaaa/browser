@@ -36,6 +36,14 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
     private readonly ConcurrentDictionary<string, string> _tabUrls = new(StringComparer.Ordinal);
     private MobileBrowserState? _boundState;
     private string? _visibleTabId;
+    private readonly HashSet<string> _restoringLoads = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTime> _lastCapture = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> _renderedRevisions = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _failedPreviews = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _capturesInFlight = new(StringComparer.Ordinal);
+    private bool _previewPrivateMode;
+    private long _previewModeGeneration;
+    private bool _lowRamDevice;
 
     public XerWebViewHandler() : base(Mapper)
     {
@@ -43,13 +51,16 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
 
     protected override FrameLayout CreatePlatformView()
     {
+        _lowRamDevice = (Context.GetSystemService(global::Android.Content.Context.ActivityService) as global::Android.App.ActivityManager)?.IsLowRamDevice == true;
         var container = new FrameLayout(Context);
-        container.SetBackgroundColor(global::Android.Graphics.Color.ParseColor("#0D1117"));
+        container.SetBackgroundColor(global::Android.Graphics.Color.ParseColor(
+            XerThemeManager.IsDarkTheme ? "#000000" : "#FFFFFF"));
         return container;
     }
 
     protected override void DisconnectHandler(FrameLayout platformView)
     {
+        _boundState?.Previews.Clear();
         UnbindState();
         foreach (var wv in _webViews.Values)
             DestroyWebView(wv);
@@ -70,6 +81,8 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
 
         UnbindState();
         _boundState = state;
+        ++_previewModeGeneration;
+        _previewPrivateMode = state != null && state.IsTabPrivate(state.ActiveTab.Id);
         if (state == null)
             return;
 
@@ -81,6 +94,7 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         state.GoForwardRequested += OnGoForwardRequested;
         state.ScriptExecutionRequested += OnScriptExecutionRequested;
         state.TabDestroyed += OnTabDestroyed;
+        state.PreviewCaptureRequested += OnPreviewCaptureRequested;
 
         SyncActiveTabView();
     }
@@ -98,10 +112,24 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         _boundState.GoForwardRequested -= OnGoForwardRequested;
         _boundState.ScriptExecutionRequested -= OnScriptExecutionRequested;
         _boundState.TabDestroyed -= OnTabDestroyed;
+        _boundState.PreviewCaptureRequested -= OnPreviewCaptureRequested;
         _boundState = null;
     }
 
-    private void OnSessionLayoutChanged() => MainThread.BeginInvokeOnMainThread(SyncActiveTabView);
+    private void RefreshPreviewMode()
+    {
+        bool privateMode = _boundState != null && _boundState.IsTabPrivate(_boundState.ActiveTab.Id);
+        if (_previewPrivateMode == privateMode) return;
+        _previewPrivateMode = privateMode;
+        ++_previewModeGeneration;
+    }
+
+    private void OnSessionLayoutChanged()
+    {
+        // Record every mode transition at the event, including round trips before queued UI work runs.
+        RefreshPreviewMode();
+        MainThread.BeginInvokeOnMainThread(SyncActiveTabView);
+    }
 
     private void OnNavigationRequested(string tabId, string url)
     {
@@ -116,7 +144,7 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
 
             var wv = GetOrCreateWebView(tab);
             _tabUrls[tabId] = url;
-            ShowOnlyTab(tabId);
+            if (_boundState.ActiveTab.Id == tabId) ShowOnlyTab(tabId);
             wv.LoadUrl(url);
         });
     }
@@ -135,7 +163,10 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         MainThread.BeginInvokeOnMainThread(() =>
         {
             if (_webViews.TryGetValue(tabId, out var wv))
+            {
+                _boundState?.Navigations.Fail(tabId, _boundState.Navigations.Revision(tabId));
                 wv.StopLoading();
+            }
         });
     }
 
@@ -171,6 +202,11 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         MainThread.BeginInvokeOnMainThread(() =>
         {
             _tabUrls.TryRemove(tabId, out _);
+            _restoringLoads.Remove(tabId);
+            _lastCapture.Remove(tabId);
+            _renderedRevisions.Remove(tabId);
+            _failedPreviews.Remove(tabId);
+            _capturesInFlight.Remove(tabId);
             if (_webViews.Remove(tabId, out var wv))
             {
                 PlatformView?.RemoveView(wv);
@@ -191,6 +227,7 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
             return;
         }
 
+        bool creating = !_webViews.ContainsKey(active.Id);
         var wv = GetOrCreateWebView(active);
         ShowOnlyTab(active.Id);
 
@@ -198,20 +235,27 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         {
             _tabUrls[active.Id] = active.Url;
             if (UrlPrivacyService.IsSafeHttpUrl(active.Url))
+            {
+                if (creating) _restoringLoads.Add(active.Id);
                 wv.LoadUrl(active.Url);
+            }
         }
     }
 
     private void HideAllWebViews()
     {
+        CaptureVisible();
         _visibleTabId = null;
+        UpdateSecureWindow();
         foreach (var wv in _webViews.Values)
             wv.Visibility = ViewStates.Gone;
     }
 
     private void ShowOnlyTab(string tabId)
     {
+        if (_visibleTabId != tabId) CaptureVisible();
         _visibleTabId = tabId;
+        UpdateSecureWindow();
         foreach (var kv in _webViews)
             kv.Value.Visibility = string.Equals(kv.Key, tabId, StringComparison.Ordinal)
                 ? ViewStates.Visible
@@ -225,9 +269,6 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
 
         var wv = CreateConfiguredWebView(tab);
         _webViews[tab.Id] = wv;
-        if (!registerEmpty && !string.IsNullOrWhiteSpace(tab.Url))
-            _tabUrls[tab.Id] = tab.Url;
-
         PlatformView.AddView(wv, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent,
             ViewGroup.LayoutParams.MatchParent));
@@ -280,6 +321,117 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         _boundState?.Session.Spaces.SelectMany(s => s.Tabs)
             .FirstOrDefault(t => string.Equals(t.Id, tabId, StringComparison.Ordinal));
 
+    private void UpdateSecureWindow()
+    {
+        var window = Platform.CurrentActivity?.Window;
+        if (_boundState?.AllTabs.Any(t => _boundState.IsTabPrivate(t.Id)) == true)
+            window?.AddFlags(WindowManagerFlags.Secure);
+        else window?.ClearFlags(WindowManagerFlags.Secure);
+    }
+
+    private void OnPreviewCaptureRequested()
+    {
+        // Overview navigation must snapshot the still-attached viewport before pushing its page.
+        if (MainThread.IsMainThread) CaptureVisible();
+        else MainThread.BeginInvokeOnMainThread(CaptureVisible);
+    }
+
+    private void CaptureVisible()
+    {
+        if (_visibleTabId is { } id && _webViews.TryGetValue(id, out var view)) CapturePreview(id, view);
+    }
+
+    [System.Diagnostics.Conditional("DEBUG")]
+    private static void PreviewDiagnostic(string outcome) =>
+        System.Diagnostics.Debug.WriteLine($"Xer preview: {outcome}");
+
+    private void CapturePreview(string tabId, AWebView view)
+    {
+        var state = _boundState;
+        var tab = FindTab(tabId);
+        RefreshPreviewMode();
+        if (state == null || tab == null || _previewPrivateMode || state.IsTabPrivate(tabId) || _failedPreviews.Contains(tabId) || tab.IsLoading || tab.IsNewTabPage ||
+            view.Visibility != ViewStates.Visible || !view.IsAttachedToWindow || view.Width <= 0 || view.Height <= 0)
+        {
+            PreviewDiagnostic("not ready or protected");
+            return;
+        }
+        var revision = state.Navigations.Revision(tabId);
+        if (!_renderedRevisions.TryGetValue(tabId, out var rendered) || rendered != revision)
+        {
+            var url = view.Url;
+            var modeGeneration = _previewModeGeneration;
+            view.PostVisualStateCallback(revision, new SnapshotReady(() =>
+            {
+                if (_boundState != state || _previewModeGeneration != modeGeneration || _failedPreviews.Contains(tabId) ||
+                    !_webViews.TryGetValue(tabId, out var owned) || !ReferenceEquals(owned, view) ||
+                    state.Navigations.Revision(tabId) != revision || view.Url != url || state.FindTab(tabId) == null) return;
+                _renderedRevisions[tabId] = revision;
+                CapturePreview(tabId, view);
+            }));
+            return;
+        }
+        if (_capturesInFlight.Contains(tabId)) return;
+        if (_lastCapture.TryGetValue(tabId, out var last) && DateTime.UtcNow - last < TimeSpan.FromSeconds(2) &&
+            state.Previews.Get(tabId, revision) != null) return;
+        var generation = state.Previews.Generation;
+        var capturedUrl = view.Url;
+        var captureModeGeneration = _previewModeGeneration;
+        Bitmap? bitmap = null;
+        try
+        {
+            // Draw synchronously before a tab switch hides this view. The visual callback already confirmed this generation rendered.
+            var (width, height) = MobilePreviewSize.ForViewport(view.Width, view.Height, _lowRamDevice);
+            bitmap = Bitmap.CreateBitmap(width, height, Bitmap.Config.Argb8888!);
+            using (var canvas = new Canvas(bitmap))
+            {
+                canvas.DrawColor(global::Android.Graphics.Color.White);
+                float scale = Math.Max((float)width / view.Width, (float)height / view.Height);
+                canvas.Scale(scale, scale);
+                view.Draw(canvas);
+            }
+            var captured = bitmap; bitmap = null;
+            _capturesInFlight.Add(tabId);
+            _ = Task.Run(() =>
+            {
+                byte[]? bytes = null;
+                try
+                {
+                    using (captured)
+                    using (var stream = new MemoryStream())
+                        if (captured.Compress(Bitmap.CompressFormat.Png!, 100, stream)) bytes = stream.ToArray();
+                }
+                catch (Exception) { PreviewDiagnostic("encoding unavailable"); }
+                MainThread.BeginInvokeOnMainThread(() =>
+                {
+                    _capturesInFlight.Remove(tabId);
+                    if (bytes == null || _boundState != state || !_webViews.TryGetValue(tabId, out var owned) ||
+                        !ReferenceEquals(owned, view) || state.FindTab(tabId) == null || state.IsTabPrivate(tabId) || _failedPreviews.Contains(tabId) ||
+                        state.IsTabPrivate(state.ActiveTab.Id) || _previewModeGeneration != captureModeGeneration ||
+                        state.Navigations.Revision(tabId) != revision ||
+                        view.Url != capturedUrl)
+                    {
+                        PreviewDiagnostic("stale generation");
+                        return;
+                    }
+                    if (state.Previews.Put(tabId, revision, bytes, (long)width * height * 4, generation))
+                    {
+                        _lastCapture[tabId] = DateTime.UtcNow;
+                        PreviewDiagnostic("success");
+                    }
+                    else PreviewDiagnostic("memory pressure or stale generation");
+                });
+            });
+        }
+        catch (Exception) { PreviewDiagnostic("surface unavailable"); }
+        finally { bitmap?.Dispose(); }
+    }
+
+    private sealed class SnapshotReady(Action capture) : AWebView.VisualStateCallback
+    {
+        public override void OnComplete(long requestId) => capture();
+    }
+
     private static void DestroyWebView(AWebView wv)
     {
         try
@@ -301,6 +453,15 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
     {
         private readonly XerWebViewHandler _owner;
         private readonly string _tabId;
+        private int _pendingBlockedCount;
+        private int _pendingAdsCount;
+        private int _pendingTrackersCount;
+        private int _notifyPending;
+        private string? _lastInjectedUrl;
+        private long _navigationRevision;
+        private string? _navigationUrl;
+        private bool _failed;
+        private bool _finished;
 
         public XerWebViewClient(XerWebViewHandler owner, string tabId)
         {
@@ -343,7 +504,24 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
                     out _,
                     reqUri))
             {
-                MainThread.BeginInvokeOnMainThread(() => state.RecordBlockedRequest(_tabId, blockKind));
+                Interlocked.Increment(ref _pendingBlockedCount);
+                if (blockKind == FilterBlockKind.Tracker)
+                    Interlocked.Increment(ref _pendingTrackersCount);
+                else
+                    Interlocked.Increment(ref _pendingAdsCount);
+
+                if (Interlocked.Exchange(ref _notifyPending, 1) == 0)
+                {
+                    MainThread.BeginInvokeOnMainThread(() =>
+                    {
+                        Interlocked.Exchange(ref _notifyPending, 0);
+                        int total = Interlocked.Exchange(ref _pendingBlockedCount, 0);
+                        int ads = Interlocked.Exchange(ref _pendingAdsCount, 0);
+                        int trackers = Interlocked.Exchange(ref _pendingTrackersCount, 0);
+                        if (total > 0)
+                            _owner._boundState?.RecordBlockedStats(_tabId, total, ads, trackers);
+                    });
+                }
                 return CreateBlockedResponse(resourceType, requestUrl);
             }
 
@@ -406,11 +584,25 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         public override void OnPageStarted(AWebView? view, string? url, Bitmap? favicon)
         {
             base.OnPageStarted(view, url, favicon);
+            MobileKeyboard.Dismiss();
+            _lastInjectedUrl = null;
+            _failed = false;
+            _finished = false;
+            _navigationUrl = url;
+            if (_owner._boundState is { } state)
+            {
+                _owner._renderedRevisions.Remove(_tabId);
+                _owner._failedPreviews.Remove(_tabId);
+                _owner._lastCapture.Remove(_tabId);
+                _navigationRevision = state.Navigations.Begin(_tabId, url ?? "", _owner._restoringLoads.Contains(_tabId));
+                state.Previews.Begin(_tabId, _navigationRevision);
+            }
             if (!string.IsNullOrWhiteSpace(url))
                 _owner._tabUrls[_tabId] = url;
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
+                if (_owner._boundState?.Navigations.Revision(_tabId) != _navigationRevision || view?.Url != url) return;
                 var tab = _owner.FindTab(_tabId);
                 if (tab == null)
                     return;
@@ -425,8 +617,13 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
         public override void OnPageFinished(AWebView? view, string? url)
         {
             base.OnPageFinished(view, url);
+            if (view == null || _owner._boundState?.Navigations.CanFinish(_tabId, _navigationRevision, url, view.Url) != true)
+                return;
             if (!string.IsNullOrWhiteSpace(url))
                 _owner._tabUrls[_tabId] = url;
+
+            var finishedRevision = _navigationRevision;
+            bool failed = _failed;
 
             MainThread.BeginInvokeOnMainThread(() =>
             {
@@ -434,18 +631,73 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
                 var tab = _owner.FindTab(_tabId);
                 if (state == null || tab == null || view == null)
                     return;
+                if (state.Navigations.Revision(_tabId) != finishedRevision || view.Url != url) return;
 
-                var pageUrl = !string.IsNullOrWhiteSpace(url) ? url : tab.Url;
+                var pageUrl = url!;
                 tab.Url = pageUrl;
                 if (!string.IsNullOrWhiteSpace(view.Title))
                     tab.Title = view.Title!;
                 tab.IsLoading = false;
                 tab.CanGoBack = view.CanGoBack();
                 tab.CanGoForward = view.CanGoForward();
-
-                state.RecordVisit(_tabId, tab.Title, pageUrl);
-                InjectPageProtections(view, state, tab, pageUrl);
+                _finished = true;
+                _owner._restoringLoads.Remove(_tabId);
+                if (!failed) _ = state.RecordVisitAsync(_tabId, finishedRevision, tab.Title, pageUrl);
+                state.SaveSessionQuietly();
+                if (!failed) _owner.CapturePreview(_tabId, view);
+                if (!string.Equals(_lastInjectedUrl, pageUrl, StringComparison.Ordinal))
+                {
+                    _lastInjectedUrl = pageUrl;
+                    InjectPageProtections(view, state, tab, pageUrl);
+                }
             });
+        }
+
+        public override void OnReceivedError(AWebView? view, IWebResourceRequest? request, WebResourceError? error)
+        {
+            base.OnReceivedError(view, request, error);
+            if (request?.IsForMainFrame == true) FailNavigation();
+        }
+        public override void OnReceivedHttpError(AWebView? view, IWebResourceRequest? request, WebResourceResponse? errorResponse)
+        {
+            base.OnReceivedHttpError(view, request, errorResponse);
+            if (request?.IsForMainFrame == true && errorResponse?.StatusCode >= 400) FailNavigation();
+        }
+        public override void OnReceivedSslError(AWebView? view, SslErrorHandler? handler, global::Android.Net.Http.SslError? error)
+        {
+            handler?.Cancel();
+            if (MobileNavigationLedger.IsMainFrameSslFailure(error?.Url, view?.Url) ||
+                MobileNavigationLedger.IsMainFrameSslFailure(error?.Url, _navigationUrl)) FailNavigation();
+        }
+        public override void OnPageCommitVisible(AWebView? view, string? url)
+        {
+            base.OnPageCommitVisible(view, url);
+            if (view == null || string.IsNullOrWhiteSpace(url) || view.Url != url) return;
+            _navigationUrl = url;
+            _owner._boundState?.Navigations.MarkDocumentCommitted(_tabId, _navigationRevision, url);
+        }
+        private void FailNavigation()
+        {
+            _failed = true;
+            _owner._failedPreviews.Add(_tabId);
+            _owner._renderedRevisions.Remove(_tabId);
+            _owner._boundState?.Previews.Remove(_tabId);
+            _owner._boundState?.Navigations.Fail(_tabId, _navigationRevision);
+            if (_owner.FindTab(_tabId) is { } tab) tab.IsLoading = false;
+        }
+        public override void DoUpdateVisitedHistory(AWebView? view, string? url, bool isReload)
+        {
+            base.DoUpdateVisitedHistory(view, url, isReload);
+            // Fragment/history API changes update the committed visit, without inventing another page load.
+            if (!_finished || _failed || view == null || url != view.Url || !UrlPrivacyService.IsSafeHttpUrl(url)) return;
+            _navigationUrl = url;
+            _owner._tabUrls[_tabId] = url!;
+            if (_owner.FindTab(_tabId) is { } tab) tab.Url = url!;
+            if (_owner._boundState is { } state)
+            {
+                _ = state.RecordVisitAsync(_tabId, _navigationRevision, view.Title, url!);
+                state.SaveSessionQuietly();
+            }
         }
 
         private static void InjectPageProtections(
@@ -589,9 +841,49 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
             MainThread.BeginInvokeOnMainThread(() =>
             {
                 var tab = _owner.FindTab(_tabId);
-                if (tab != null)
+                if (tab != null && view?.Url == tab.Url)
+                {
                     tab.Title = title;
+                    if (_owner._boundState is { } state)
+                    {
+                        _ = state.UpdateVisitTitleAsync(_tabId, title);
+                        state.SaveSessionQuietly();
+                    }
+                }
             });
+        }
+
+        public override void OnReceivedIcon(AWebView? view, Bitmap? icon)
+        {
+            base.OnReceivedIcon(view, icon);
+            var state = _owner._boundState;
+            if (state == null || icon == null || state.IsTabPrivate(_tabId) || !UrlPrivacyService.IsSafeHttpUrl(view?.Url)) return;
+            var revision = state.Navigations.Revision(_tabId);
+            var key = "icon:" + MobileHistoryRepository.Host(view!.Url!);
+            try
+            {
+                var scaled = Bitmap.CreateScaledBitmap(icon, 32, 32, true);
+                // CreateScaledBitmap may return the engine-owned original; always copy before background encoding.
+                var copy = scaled.Copy(Bitmap.Config.Argb8888!, false);
+                if (!ReferenceEquals(scaled, icon)) scaled.Dispose();
+                if (copy == null) return;
+                _ = Task.Run(() =>
+                {
+                    using (copy)
+                    using (var stream = new MemoryStream())
+                    {
+                        if (!copy.Compress(Bitmap.CompressFormat.Png!, 100, stream)) return;
+                        var bytes = stream.ToArray();
+                        MainThread.BeginInvokeOnMainThread(() =>
+                        {
+                            if (_owner._boundState != state || state.FindTab(_tabId) == null || state.IsTabPrivate(_tabId) || state.Navigations.Revision(_tabId) != revision) return;
+                            state.Previews.Begin(key, 0);
+                            state.Previews.Put(key, 0, bytes, 32 * 32 * 4);
+                        });
+                    }
+                });
+            }
+            catch (Exception) { /* No network favicon fallback. */ }
         }
 
         public override bool OnCreateWindow(AWebView? view, bool isDialog, bool isUserGesture, Message? resultMsg)
@@ -642,19 +934,24 @@ public sealed class XerWebViewHandler : ViewHandler<XerWebControl, FrameLayout>
             try
             {
                 var dm = _owner.Context.GetSystemService(Context.DownloadService) as AndroidApp.DownloadManager;
-                if (dm != null)
+                if (dm == null) throw new InvalidOperationException("Android downloads unavailable.");
+                long downloadId;
                 {
                     var req = new AndroidApp.DownloadManager.Request(AndroidUri.Parse(url));
                     req.SetMimeType(mimetype);
                     req.SetTitle(fileName);
                     req.SetNotificationVisibility(AndroidApp.DownloadVisibility.VisibleNotifyCompleted);
                     req.SetDestinationInExternalPublicDir(global::Android.OS.Environment.DirectoryDownloads, fileName);
-                    dm.Enqueue(req);
+                    downloadId = dm.Enqueue(req);
                 }
 
                 MainThread.BeginInvokeOnMainThread(() =>
                 {
-                    _owner._boundState?.RecordDownload(fileName, url, $"Downloads/{fileName}", contentLength, DownloadState.Completed);
+                    if (_owner._boundState is { } state)
+                    {
+                        var item = state.RecordDownload(fileName, url, $"Downloads/{fileName}", contentLength, DownloadState.InProgress);
+                        Preferences.Default.Set("DownloadManager." + item.Id, downloadId);
+                    }
                     _owner.VirtualView?.RaiseStatusToast($"Downloading {fileName}");
                 });
             }

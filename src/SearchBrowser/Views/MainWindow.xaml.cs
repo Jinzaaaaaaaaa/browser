@@ -46,10 +46,16 @@ public partial class MainWindow : Window
     private DateTime _lastTabSwitchUtc = DateTime.MinValue;
     private int _topBarPillAnimVersion;
     private int _sidebarPillAnimVersion;
+    private int _topBarPillRetryCount;
+    private int _sidebarPillRetryCount;
+    private bool _topBarPillRetryPending;
+    private bool _sidebarPillRetryPending;
+    private const int MaxPillLayoutRetries = 5;
     private bool _isLoadingAnimating;
     private readonly List<DownloadItem> _observedDownloads = [];
     private readonly System.Collections.ObjectModel.ObservableCollection<DownloadItem> _popupDownloads = [];
     private bool _hasUnseenCompletedDownload;
+    private bool _downloadDragActive;
     private bool _downloadsIndicatorPending;
     private string? _downloadsDotBrushKey;
     private DateTime _lastSpaceSwipeUtc = DateTime.MinValue;
@@ -98,6 +104,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _app = app;
         _isPrivate = isPrivate;
+        InitializeToolbarCustomization();
         _initialSpace = initialSpace;
 
         RestoreWindowBounds();
@@ -106,6 +113,9 @@ public partial class MainWindow : Window
         _app.UpdateBannerDismissalChanged += OnAppUpdateBannerDismissalChanged;
         _app.Downloads.CollectionChanged += Downloads_CollectionChanged;
         DownloadsPopupList.ItemsSource = _popupDownloads;
+        DownloadsPopup.Placement = PlacementMode.Custom;
+        DownloadsPopup.CustomPopupPlacementCallback = (popup, target, offset) =>
+            [new CustomPopupPlacement(new Point(target.Width - popup.Width, target.Height + 6), PopupPrimaryAxis.Vertical)];
         SyncDownloadsPopupList();
         UpdateDownloadsToolbarIndicator();
 
@@ -248,7 +258,7 @@ public partial class MainWindow : Window
     {
         if (DragGhostPopup.IsOpen)
             DragGhostPopup.IsOpen = false;
-        if (DownloadsPopup.IsOpen)
+        if (DownloadsPopup.IsOpen && !_downloadDragActive)
             DownloadsPopup.IsOpen = false;
         if (ShieldPopup.IsOpen)
             ShieldPopup.IsOpen = false;
@@ -457,6 +467,13 @@ public partial class MainWindow : Window
         // Escape priority: Element Zapper -> Find Bar -> Reading Mode -> Fullscreen
         if (key == Key.Escape && mods == ModifierKeys.None)
         {
+            if (DownloadsPopup.IsOpen && !_downloadDragActive)
+            {
+                DownloadsPopup.IsOpen = false;
+                (DownloadsBtn.IsVisible ? DownloadsBtn : MoreMenuBtn).Focus();
+                e.Handled = true;
+                return;
+            }
             if (ActivePane()?.IsZapperActive == true)
             {
                 _ = ToggleZapperAsync();
@@ -1000,6 +1017,7 @@ public partial class MainWindow : Window
         menu.Items.Add(new Separator());
 
         menu.Items.Add(CreateMenuItem("Settings", "\uE713", Gesture("Settings"), (_, _) => OpenSettings("General")));
+        AddToolbarCustomizationMenuItems(menu);
 
         menu.PlacementTarget = MoreMenuBtn;
         menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
@@ -1872,8 +1890,7 @@ public partial class MainWindow : Window
                     ObserveDownloadItem(d);
 
                 AnimationHelper.NudgeElement(DownloadsBtn, 0, 3.5, 220);
-                if (IsActive && IsVisible)
-                    OpenDownloadsPopup();
+                // New transfers update the badge; user dismissal is never undone by progress or collection events.
             }
 
             UpdateDownloadsToolbarIndicator();
@@ -1904,11 +1921,7 @@ public partial class MainWindow : Window
             if (d.IsCompleted && !DownloadsPopup.IsOpen)
                 _hasUnseenCompletedDownload = true;
 
-            if (d.State is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Interrupted)
-            {
-                d.PropertyChanged -= ObservedDownload_PropertyChanged;
-                _observedDownloads.Remove(d);
-            }
+            SyncDownloadsPopupList();
         }
 
         if (_downloadsIndicatorPending)
@@ -1927,12 +1940,20 @@ public partial class MainWindow : Window
 
     private void SyncDownloadsPopupList()
     {
-        _popupDownloads.Clear();
-        foreach (var item in _app.Downloads.Take(8))
+        foreach (var removed in _observedDownloads.Where(d => !_app.Downloads.Contains(d)).ToArray())
         {
-            _popupDownloads.Add(item);
-            if (item.State is DownloadState.InProgress or DownloadState.Paused)
-                ObserveDownloadItem(item);
+            removed.PropertyChanged -= ObservedDownload_PropertyChanged;
+            _observedDownloads.Remove(removed);
+        }
+        var wanted = _app.Downloads.OrderByDescending(d => d.State is DownloadState.InProgress or DownloadState.Paused)
+            .ThenByDescending(d => d.StartedUtc).Take(12).ToArray();
+        foreach (var removed in _popupDownloads.Except(wanted).ToArray()) _popupDownloads.Remove(removed);
+        for (int index = 0; index < wanted.Length; index++)
+        {
+            var item = wanted[index];
+            if (!_popupDownloads.Contains(item)) _popupDownloads.Insert(index, item);
+            else if (_popupDownloads.IndexOf(item) != index) _popupDownloads.Move(_popupDownloads.IndexOf(item), index);
+            ObserveDownloadItem(item);
         }
 
         DownloadsPopupEmptyText.Visibility = _popupDownloads.Count == 0
@@ -1964,9 +1985,7 @@ public partial class MainWindow : Window
             DownloadsBtn.ToolTip = active.Count == 1
                 ? $"Downloading {primary.FileName} ({primary.ProgressLabel})"
                 : $"Downloads ({active.Count} active)";
-            DownloadsPopupSummaryText.Text = active.Count == 1
-                ? $"1 active · {primary.ProgressLabel}"
-                : $"{active.Count} active downloads";
+            DownloadsPopupSummaryText.Text = $"{active.Count} active · {_popupDownloads.Count(d => d.State is not (DownloadState.InProgress or DownloadState.Paused))} recent";
             return;
         }
 
@@ -1986,11 +2005,14 @@ public partial class MainWindow : Window
         DownloadsBtn.ToolTip = "Downloads (Ctrl+J)";
         DownloadsPopupSummaryText.Text = _app.Downloads.Count == 0
             ? "No downloads yet"
-            : $"{_app.Downloads.Count} total · Recent";
+            : $"0 active · {_popupDownloads.Count} recent";
     }
 
     private void OpenDownloadsPopup()
     {
+        DownloadsPopupCard.Width = Math.Clamp(ActualWidth - 32, 280, 380);
+        DownloadsPopupScroll.MaxHeight = Math.Max(100, Math.Min(320, ActualHeight * 0.6 - 110));
+        DownloadsPopup.PlacementTarget = DownloadsBtn.IsVisible ? DownloadsBtn : MoreMenuBtn;
         _hasUnseenCompletedDownload = false;
         SyncDownloadsPopupList();
         UpdateDownloadsToolbarIndicator();
@@ -2009,40 +2031,24 @@ public partial class MainWindow : Window
         DownloadsPopup.IsOpen = false;
     }
 
-    private void DownloadsPopupPause_Click(object sender, RoutedEventArgs e)
+    private void DownloadsPopup_KeyDown(object sender, KeyEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: DownloadItem item })
-            item.Pause();
+        if (e.Key != Key.Escape || _downloadDragActive) return;
+        DownloadsPopup.IsOpen = false;
+        (DownloadsBtn.IsVisible ? DownloadsBtn : MoreMenuBtn).Focus();
+        e.Handled = true;
     }
 
-    private void DownloadsPopupResume_Click(object sender, RoutedEventArgs e)
+    private void DownloadRow_DragStarted(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: DownloadItem item })
-            item.Resume();
+        _downloadDragActive = true;
+        DownloadsPopup.StaysOpen = true;
     }
 
-    private void DownloadsPopupCancel_Click(object sender, RoutedEventArgs e)
+    private void DownloadRow_DragFinished(object sender, RoutedEventArgs e)
     {
-        if (sender is FrameworkElement { Tag: DownloadItem item })
-            item.Cancel();
-    }
-
-    private void DownloadsPopupOpen_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: DownloadItem item })
-        {
-            DownloadsPopup.IsOpen = false;
-            UiShellHelper.OpenDownloadedFileWithPrompt(this, item.FullPath, _app.Storage.LogError, "DownloadsPopupOpen_Click");
-        }
-    }
-
-    private void DownloadsPopupFolder_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is FrameworkElement { Tag: DownloadItem item } && File.Exists(item.FullPath))
-        {
-            DownloadsPopup.IsOpen = false;
-            Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{item.FullPath}\"") { UseShellExecute = true });
-        }
+        _downloadDragActive = false;
+        DownloadsPopup.StaysOpen = false;
     }
 
     private void OnAppUpdateAvailable(object? sender, AppUpdateService.ReleaseCheckResult release)
@@ -2169,8 +2175,14 @@ public partial class MainWindow : Window
         {
             if (_app.Settings.ClearHistoryOnExit)
             {
-                _app.History.Clear();
-                _app.Storage.SaveHistory(_app.History);
+                try { _app.ClearHistoryRange(null); }
+                catch (IOException ex)
+                {
+                    SearchDialogWindow.ShowNotice(this, "History could not be cleared", "History deletion could not be saved. Xer will remain open so you can retry from History.");
+                    _app.Storage.LogError("ClearHistoryOnExit", ex);
+                    e.Cancel = true;
+                    return;
+                }
             }
 
             if (_app.Settings.ClearCookiesOnExit || _app.Settings.ClearCacheOnExit || _app.Settings.ClearHistoryOnExit)

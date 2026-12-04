@@ -69,17 +69,21 @@ internal static class AdBlockPageScriptService
                     }
                 };
                 applyProceduralRules();
+                try { globalThis.__searchProceduralCleanup?.(); } catch {}
                 if (actionRules.length && document.documentElement) {
                     let scheduled = false;
+                    let timer = 0;
                     let observer;
                     const runProcedural = () => {
+                        timer = 0;
                         scheduled = false;
+                        if (!observer) return;
                         observer?.disconnect();
                         try {
                             applyProceduralRules();
                         } finally {
-                            if (document.documentElement) {
-                                observer?.observe(document.documentElement, {
+                            if (observer && document.documentElement) {
+                                observer.observe(document.documentElement, {
                                     childList: true,
                                     subtree: true,
                                     attributes: true,
@@ -91,7 +95,7 @@ internal static class AdBlockPageScriptService
                     observer = new MutationObserver(() => {
                         if (scheduled) return;
                         scheduled = true;
-                        setTimeout(runProcedural, 350);
+                        timer = setTimeout(runProcedural, 350);
                     });
                     observer.observe(document.documentElement, {
                         childList: true,
@@ -99,6 +103,13 @@ internal static class AdBlockPageScriptService
                         attributes: true,
                         attributeFilter: ['class', 'id'],
                     });
+                    globalThis.__searchProceduralCleanup = () => {
+                        if (timer) { clearTimeout(timer); timer = 0; }
+                        scheduled = false;
+                        const activeObserver = observer;
+                        observer = undefined;
+                        activeObserver?.disconnect();
+                    };
                 }
             })();
             """;

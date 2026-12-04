@@ -462,13 +462,11 @@ public partial class MainWindow : Window
             return;
 
         int prevIdx = TopOmniboxSuggestionsList.SelectedIndex;
-        int removed = _app.History.RemoveAll(h =>
+        try { _app.RemoveHistoryVisits(h =>
             string.Equals(h.Url, item.TargetUrl, StringComparison.OrdinalIgnoreCase) ||
             (!string.IsNullOrWhiteSpace(item.Title) &&
-             string.Equals(SearchSuggestionService.ExtractSearchQueryFromUrl(h.Url), item.Title, StringComparison.OrdinalIgnoreCase)));
-
-        if (removed > 0)
-            _app.Storage.SaveHistory(_app.History);
+             string.Equals(SearchSuggestionService.ExtractSearchQueryFromUrl(h.Url), item.Title, StringComparison.OrdinalIgnoreCase))); }
+        catch (IOException) { SearchDialogWindow.ShowNotice(this, "History", "History deletion could not be saved. Retry from History."); }
 
         string fullText = TopOmniboxInput.Text;
         string typed = fullText;

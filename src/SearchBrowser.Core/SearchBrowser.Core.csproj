@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>SearchBrowser</RootNamespace>
     <AssemblyName>SearchBrowser.Core</AssemblyName>
-    <Version>1.4.7</Version>
+    <Version>1.4.9</Version>
     <Product>Xer</Product>
     <Authors>Xer Contributors</Authors>
   </PropertyGroup>

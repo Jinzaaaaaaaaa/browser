@@ -77,8 +77,33 @@ jobs:
           cargo build --manifest-path src/SearchBrowser.NativeAdBlock/Cargo.toml --release --locked --target x86_64-linux-android
 
       - name: Build Xer.Mobile APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          XER_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          XER_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          XER_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          dotnet build src/Xer.Mobile/Xer.Mobile.csproj -c Release -m:1 -p:AndroidSdkDirectory="$ANDROID_HOME"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            if [[ -z "$ANDROID_KEYSTORE_BASE64" || -z "$XER_STORE_PASSWORD" || -z "$XER_KEY_PASSWORD" || -z "$XER_KEY_ALIAS" ]]; then
+              echo "Android publication requires the existing channel signing keystore and secured signing secrets. Refusing an ephemeral debug-signed release."
+              exit 1
+            fi
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/xer-release.keystore"
+            dotnet build src/Xer.Mobile/Xer.Mobile.csproj -c Release -m:1 -p:AndroidSdkDirectory="$ANDROID_HOME" -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/xer-release.keystore" -p:AndroidSigningKeyAlias="$XER_KEY_ALIAS" -p:AndroidSigningStorePass=env:XER_STORE_PASSWORD -p:AndroidSigningKeyPass=env:XER_KEY_PASSWORD
+            signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+            certificate=$("$signer" verify --print-certs src/Xer.Mobile/bin/Release/net10.0-android/com.xer.browser-Signed.apk | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')
+            # Public signing identity of the existing official v1.4.7 channel. Rotation requires a reviewed migration.
+            if [[ "$certificate" != "6d1be2f8077f8f4ee3c565b185a3b1316b22c3e39dc403a5176d0cb9da09127f" ]]; then
+              echo "Signing identity differs from the published Android channel. Refusing an incompatible update."
+              exit 1
+            fi
+          else
+            dotnet build src/Xer.Mobile/Xer.Mobile.csproj -c Release -m:1 -p:AndroidSdkDirectory="$ANDROID_HOME"
+          fi
+
+      - name: Remove temporary release signing key
+        if: always()
+        run: rm -f -- "$RUNNER_TEMP/xer-release.keystore"
 
       - name: Stage Android APK & SHA256
         shell: pwsh

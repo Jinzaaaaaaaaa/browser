@@ -103,6 +103,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
     public event EventHandler? CloseSplitPaneRequested;
     public event EventHandler? AdBlocked;
     public event EventHandler? NavigationSucceeded;
+    public event EventHandler? DocumentTitleUpdated;
     public event EventHandler<(string Url, string Title)>? LinkPeekRequested;
     public event EventHandler<(string Host, string Selector)>? ElementZapped;
     public event EventHandler<bool>? ZapperStateChanged;
@@ -437,6 +438,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
 
             _webView = new WebView2
             {
+                AllowExternalDrop = true,
                 Visibility = Tab.IsNewTabPage ? Visibility.Collapsed : Visibility.Visible,
                 DefaultBackgroundColor = _app.IsDarkTheme
                     ? System.Drawing.Color.FromArgb(255, 18, 20, 20)
@@ -1087,6 +1089,7 @@ public sealed class BrowserPaneHost : Grid, IDisposable
             : core.DocumentTitle;
         Tab.Monogram = SearchEngineService.GetMonogram(Tab.Title, Tab.Url);
         UpdateSplitHeaderLabels();
+        DocumentTitleUpdated?.Invoke(this, EventArgs.Empty);
     }
 
     private void Core_NavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
@@ -1588,8 +1591,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         {
             try
             {
-                item.State = DownloadState.Paused;
                 op.Pause();
+                item.State = DownloadState.Paused;
                 app.QueueSaveDownloads();
             }
             catch { }
@@ -1611,8 +1614,8 @@ public sealed class BrowserPaneHost : Grid, IDisposable
         {
             try
             {
-                item.State = DownloadState.Cancelled;
                 op.Cancel();
+                item.State = DownloadState.Cancelled;
                 app.QueueSaveDownloads();
             }
             catch { }
@@ -1672,9 +1675,14 @@ public sealed class BrowserPaneHost : Grid, IDisposable
                         _ => DownloadState.InProgress
                     };
                     item.State = nextState;
+                    item.FailureReason = nextState == DownloadState.Interrupted ? op.InterruptReason.ToString() : string.Empty;
 
-                    if (nextState is DownloadState.Completed or DownloadState.Cancelled or DownloadState.Interrupted)
+                    if (nextState is DownloadState.Completed or DownloadState.Cancelled ||
+                        (nextState == DownloadState.Interrupted && !op.CanResume))
                     {
+                        item.PauseAction = null;
+                        item.ResumeAction = null;
+                        item.CancelAction = null;
                         op.BytesReceivedChanged -= BytesReceivedHandler;
                         op.StateChanged -= StateChangedHandler;
                     }
